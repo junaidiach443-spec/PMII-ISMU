@@ -1048,7 +1048,7 @@
         const kopri = (gender === 'Perempuan') ? document.getElementById('kader-kopri').value : '-';
 
         const generatedId = 'KD-' + angkatan + '-' + Math.floor(1000 + Math.random() * 9000);
-        const generatedKta = '13.01.' + angkatan + '.' + Math.floor(100 + Math.random() * 900);
+        const generatedKta = '13.01.' + angkatan + '.' + Math.floor(1000 + Math.random() * 9000);
 
         const payload = {
           id: generatedId, noKta: generatedKta, nama, namaPanggilan: panggilan, gender,
@@ -1077,7 +1077,8 @@
         }
 
         if (!isSavedOnline) {
-          if (nim && !/^0+$/.test(nim)) {
+          const isPlaceholder = !nim || /^[-0._*\s]+$/.test(nim) || nim.length < 3;
+          if (!isPlaceholder) {
             const existCheck = await executePublicNeonQuery(`SELECT id, no_kta FROM tb_kader WHERE nim = ${esc(nim)} LIMIT 1;`);
             if (existCheck.ok && Array.isArray(existCheck.rows) && existCheck.rows[0]) {
               payload.id = existCheck.rows[0].id || payload.id;
@@ -1123,7 +1124,8 @@
 
         try {
           const localKaders = JSON.parse(localStorage.getItem('pmii_kaders') || '[]');
-          const existingIdx = localKaders.findIndex(k => k.nim === nim || k.id === payload.id);
+          const isPlNim = !nim || /^[-0._*\s]+$/.test(nim) || nim.length < 3;
+          const existingIdx = localKaders.findIndex(k => (!isPlNim && k.nim === nim) || k.id === payload.id);
           if (existingIdx >= 0) localKaders[existingIdx] = Object.assign(localKaders[existingIdx], payload);
           else localKaders.unshift(payload);
           localStorage.setItem('pmii_kaders', JSON.stringify(localKaders));

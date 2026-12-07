@@ -54,13 +54,17 @@ try {
     $tahunSig = !empty($data['tahunSig']) ? trim($data['tahunSig']) : null;
     $tahunSkk = !empty($data['tahunSkk']) ? trim($data['tahunSkk']) : null;
 
-    // 1. Cek apakah NIM sudah terdaftar sebelumnya
-    $sqlCheck = $isPgsql 
-        ? "SELECT id, no_kta FROM tb_kader WHERE nim = :nim LIMIT 1"
-        : "SELECT `id`, `no_kta` FROM `tb_kader` WHERE `nim` = :nim LIMIT 1";
-    $stmtCheck = $pdo->prepare($sqlCheck);
-    $stmtCheck->execute([':nim' => $nim]);
-    $existing = $stmtCheck->fetch();
+    // 1. Cek apakah NIM valid & sudah terdaftar sebelumnya (abaikan NIM sementara spt "0", "0000", "-")
+    $isPlaceholderNim = ($nim === '' || preg_match('/^[-0._*\s]+$/', $nim) || strlen($nim) < 3);
+    $existing = false;
+    if (!$isPlaceholderNim) {
+        $sqlCheck = $isPgsql 
+            ? "SELECT id, no_kta FROM tb_kader WHERE nim = :nim LIMIT 1"
+            : "SELECT `id`, `no_kta` FROM `tb_kader` WHERE `nim` = :nim LIMIT 1";
+        $stmtCheck = $pdo->prepare($sqlCheck);
+        $stmtCheck->execute([':nim' => $nim]);
+        $existing = $stmtCheck->fetch();
+    }
 
     if ($existing) {
         $kaderId = $existing['id'];
@@ -68,8 +72,15 @@ try {
     } else {
         // Buat ID baru unik
         $kaderId = 'KD-' . $angkatan . '-' . str_pad(mt_rand(1, 9999), 4, '0', STR_PAD_LEFT);
-        // Buat No KTA PMII otomatis (format standar: 13.01.Angkatan.Urutan)
-        $noKta = '13.01.' . $angkatan . '.' . mt_rand(100, 999);
+        // Buat No KTA PMII otomatis yang dijamin belum terpakai
+        $noKta = '13.01.' . $angkatan . '.' . str_pad(mt_rand(100, 9999), 4, '0', STR_PAD_LEFT);
+        for ($try = 0; $try < 10; $try++) {
+            $sqlKtaChk = $isPgsql ? "SELECT 1 FROM tb_kader WHERE no_kta = :kta LIMIT 1" : "SELECT 1 FROM `tb_kader` WHERE `no_kta` = :kta LIMIT 1";
+            $stKta = $pdo->prepare($sqlKtaChk);
+            $stKta->execute([':kta' => $noKta]);
+            if (!$stKta->fetch()) break;
+            $noKta = '13.01.' . $angkatan . '.' . str_pad(mt_rand(1000, 9999), 4, '0', STR_PAD_LEFT);
+        }
     }
 
     // 2. Query INSERT / UPDATE (Upsert)

@@ -988,6 +988,79 @@ function sqlEscape(val) {
   return `'${str}'`;
 }
 
+function clampStr(val, maxLen = 255) {
+  if (val === null || val === undefined) return '';
+  const s = String(val).trim();
+  return s.length > maxLen ? s.slice(0, maxLen) : s;
+}
+
+function isPlaceholderNim(nim) {
+  const s = String(nim || '').trim();
+  return !s || /^[-0._*\s]+$/.test(s) || s.length < 3;
+}
+
+function ensureUniqueKta(rawKta, angkatan = '2026', selfId = '') {
+  const yr = String(angkatan || new Date().getFullYear()).slice(0, 4) || '2026';
+  const taken = new Set(
+    (kaders || [])
+      .filter(k => k && k.id !== selfId && k.noKta)
+      .map(k => String(k.noKta).trim())
+  );
+  let candidate = clampStr(rawKta, 50);
+  if (!candidate || /^[-0._*\s]+$/.test(candidate) || taken.has(candidate)) {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const rand4 = Math.floor(1000 + Math.random() * 9000);
+      const gen = `13.01.${yr}.${rand4}`;
+      if (!taken.has(gen)) {
+        candidate = gen;
+        break;
+      }
+    }
+    if (!candidate || taken.has(candidate)) {
+      candidate = `13.01.${yr}.${Date.now().toString().slice(-5)}`;
+    }
+  }
+  return clampStr(candidate, 50);
+}
+
+function buildSingleKaderUpsertSql(k) {
+  const kz = k.kaderisasi || {};
+  const noKta = ensureUniqueKta(k.noKta, k.angkatan, k.id);
+  k.noKta = noKta;
+  return `
+    INSERT INTO tb_kader (
+      id, no_kta, nik, nim, nama, nama_panggilan, gender, tempat_lahir, tanggal_lahir,
+      fakultas, jurusan, angkatan, status_kuliah, alamat, whatsapp, email, foto,
+      status_kader, formal, tahun_mapaba, penyelenggara_mapaba, tahun_pkd, penyelenggara_pkd,
+      tahun_pkl, kopri, tahun_sig, tahun_skk
+    ) VALUES (
+      ${sqlEscape(clampStr(k.id, 50))}, ${sqlEscape(noKta)}, ${sqlEscape(clampStr(k.nik, 20))},
+      ${sqlEscape(clampStr(k.nim || '-', 30))}, ${sqlEscape(clampStr(k.nama, 150))},
+      ${sqlEscape(clampStr(k.namaPanggilan || k.panggilan, 50))}, ${sqlEscape(clampStr(k.gender || 'Laki-laki', 20))},
+      ${sqlEscape(clampStr(k.tempatLahir, 100))}, ${k.tanggalLahir ? sqlEscape(k.tanggalLahir) : 'NULL'},
+      ${sqlEscape(clampStr(k.fakultas || 'Fakultas Tarbiyah', 100))}, ${sqlEscape(clampStr(k.jurusan || '-', 100))},
+      ${sqlEscape(clampStr(k.angkatan || '2026', 10))}, ${sqlEscape(clampStr(k.statusKuliah || 'Aktif', 50))},
+      ${sqlEscape(k.alamat || '')}, ${sqlEscape(clampStr(k.whatsapp, 30))},
+      ${sqlEscape(clampStr(k.email, 100))}, ${sqlEscape(k.foto || '')},
+      ${sqlEscape(clampStr(k.statusKader || 'Aktif', 50))}, ${sqlEscape(clampStr(kz.formal || 'MAPABA', 20))},
+      ${sqlEscape(clampStr(kz.tahunMapaba, 10))}, ${sqlEscape(clampStr(kz.penyelenggaraMapaba || 'PK PMII ISMU', 150))},
+      ${sqlEscape(clampStr(kz.tahunPkd, 10))}, ${sqlEscape(clampStr(kz.penyelenggaraPkd, 150))},
+      ${sqlEscape(clampStr(kz.tahunPkl, 10))}, ${sqlEscape(clampStr(kz.kopri || '-', 50))},
+      ${sqlEscape(clampStr(kz.tahunSig, 10))}, ${sqlEscape(clampStr(kz.tahunSkk, 10))}
+    ) ON CONFLICT (id) DO UPDATE SET
+      no_kta = EXCLUDED.no_kta, nik = EXCLUDED.nik, nim = EXCLUDED.nim, nama = EXCLUDED.nama,
+      nama_panggilan = EXCLUDED.nama_panggilan, gender = EXCLUDED.gender, tempat_lahir = EXCLUDED.tempat_lahir,
+      tanggal_lahir = EXCLUDED.tanggal_lahir, fakultas = EXCLUDED.fakultas, jurusan = EXCLUDED.jurusan,
+      angkatan = EXCLUDED.angkatan, status_kuliah = EXCLUDED.status_kuliah, alamat = EXCLUDED.alamat,
+      whatsapp = EXCLUDED.whatsapp, email = EXCLUDED.email, foto = COALESCE(NULLIF(EXCLUDED.foto, ''), tb_kader.foto),
+      status_kader = EXCLUDED.status_kader, formal = EXCLUDED.formal, tahun_mapaba = EXCLUDED.tahun_mapaba,
+      penyelenggara_mapaba = EXCLUDED.penyelenggara_mapaba, tahun_pkd = EXCLUDED.tahun_pkd,
+      penyelenggara_pkd = EXCLUDED.penyelenggara_pkd, tahun_pkl = EXCLUDED.tahun_pkl,
+      kopri = EXCLUDED.kopri, tahun_sig = EXCLUDED.tahun_sig, tahun_skk = EXCLUDED.tahun_skk,
+      updated_at = CURRENT_TIMESTAMP;
+  `;
+}
+
 function getNeonProxyCandidates() {
   const list = [];
   if (typeof window !== 'undefined' && window.location) {
@@ -1088,7 +1161,14 @@ async function executeNeonBatch(queries = []) {
 
       if (res.ok) {
         const json = await res.json();
-        return json.results || [];
+        const results = json.results || [];
+        const failed = results.find(r =>
+          r && typeof r === 'object' && (r.error || r.code || (r.message && !r.rows))
+        );
+        if (failed) {
+          throw new Error(failed.message || failed.error || `SQL Error (${failed.code || 'batch'})`);
+        }
+        return results;
       } else if (res.status === 404) {
         continue;
       } else {
@@ -1634,9 +1714,16 @@ async function syncToCloudServer(silent = true) {
 
       // 2. Kader
       if (kaders && kaders.length > 0) {
+        const usedKtaSet = new Set();
         const kaderValues = kaders.map(k => {
           const kz = k.kaderisasi || {};
-          return `(${sqlEscape(k.id)}, ${sqlEscape(k.noKta || ('13.01.' + (k.angkatan || '2026') + '.' + k.id))}, ${sqlEscape(k.nik)}, ${sqlEscape(k.nim)}, ${sqlEscape(k.nama)}, ${sqlEscape(k.namaPanggilan)}, ${sqlEscape(k.gender || 'Laki-laki')}, ${sqlEscape(k.tempatLahir)}, ${k.tanggalLahir ? sqlEscape(k.tanggalLahir) : 'NULL'}, ${sqlEscape(k.fakultas)}, ${sqlEscape(k.jurusan)}, ${sqlEscape(String(k.angkatan || '2026'))}, ${sqlEscape(k.statusKuliah || 'Aktif')}, ${sqlEscape(k.alamat)}, ${sqlEscape(k.whatsapp)}, ${sqlEscape(k.email)}, ${sqlEscape(k.foto)}, ${sqlEscape(k.statusKader || 'Aktif')}, ${sqlEscape(kz.formal || 'MAPABA')}, ${sqlEscape(kz.tahunMapaba)}, ${sqlEscape(kz.penyelenggaraMapaba || 'PK PMII ISMU')}, ${sqlEscape(kz.tahunPkd)}, ${sqlEscape(kz.penyelenggaraPkd)}, ${sqlEscape(kz.tahunPkl)}, ${sqlEscape(kz.kopri || '-')}, ${sqlEscape(kz.tahunSig)}, ${sqlEscape(kz.tahunSkk)})`;
+          let ktaVal = clampStr(k.noKta || ('13.01.' + (k.angkatan || '2026') + '.' + k.id), 50);
+          if (!ktaVal || usedKtaSet.has(ktaVal)) {
+            ktaVal = clampStr(`13.01.${clampStr(k.angkatan || '2026', 4)}.${clampStr(k.id, 30)}`, 50);
+          }
+          usedKtaSet.add(ktaVal);
+          k.noKta = ktaVal;
+          return `(${sqlEscape(clampStr(k.id, 50))}, ${sqlEscape(ktaVal)}, ${sqlEscape(clampStr(k.nik, 20))}, ${sqlEscape(clampStr(k.nim || '-', 30))}, ${sqlEscape(clampStr(k.nama, 150))}, ${sqlEscape(clampStr(k.namaPanggilan || k.panggilan, 50))}, ${sqlEscape(clampStr(k.gender || 'Laki-laki', 20))}, ${sqlEscape(clampStr(k.tempatLahir, 100))}, ${k.tanggalLahir ? sqlEscape(k.tanggalLahir) : 'NULL'}, ${sqlEscape(clampStr(k.fakultas || 'Fakultas Tarbiyah', 100))}, ${sqlEscape(clampStr(k.jurusan || '-', 100))}, ${sqlEscape(clampStr(k.angkatan || '2026', 10))}, ${sqlEscape(clampStr(k.statusKuliah || 'Aktif', 50))}, ${sqlEscape(k.alamat || '')}, ${sqlEscape(clampStr(k.whatsapp, 30))}, ${sqlEscape(clampStr(k.email, 100))}, ${sqlEscape(k.foto || '')}, ${sqlEscape(clampStr(k.statusKader || 'Aktif', 50))}, ${sqlEscape(clampStr(kz.formal || 'MAPABA', 20))}, ${sqlEscape(clampStr(kz.tahunMapaba, 10))}, ${sqlEscape(clampStr(kz.penyelenggaraMapaba || 'PK PMII ISMU', 150))}, ${sqlEscape(clampStr(kz.tahunPkd, 10))}, ${sqlEscape(clampStr(kz.penyelenggaraPkd, 150))}, ${sqlEscape(clampStr(kz.tahunPkl, 10))}, ${sqlEscape(clampStr(kz.kopri || '-', 50))}, ${sqlEscape(clampStr(kz.tahunSig, 10))}, ${sqlEscape(clampStr(kz.tahunSkk, 10))})`;
         }).join(', ');
         const validIds = kaders.map(k => sqlEscape(k.id)).join(', ');
 
@@ -1883,7 +1970,7 @@ async function syncToCloudServer(silent = true) {
     }
   } catch (err) {
     console.error('Sync to Cloud Error:', err);
-    if (!silent) showToast('Gagal sinkron ke Cloud: ' + err.message, 'error');
+    showToast('Gagal sinkron ke Cloud: ' + err.message, silent ? 'warning' : 'error');
   }
   return false;
 }
@@ -3262,6 +3349,8 @@ function openAddKaderModal() {
   document.getElementById('kader-id').value = '';
   document.getElementById('kader-foto-url').value = '';
   document.getElementById('kader-foto-preview').src = 'https://via.placeholder.com/120';
+  const ktaEl = document.getElementById('kader-nokta');
+  if (ktaEl) ktaEl.value = ensureUniqueKta('', new Date().getFullYear(), '');
 
   clearKaderSearchInModal();
   const notice = document.getElementById('kader-autofilled-notice');
@@ -3374,7 +3463,7 @@ function handleFotoUpload(event) {
   });
 }
 
-function saveKaderForm(event) {
+async function saveKaderForm(event) {
   event.preventDefault();
 
   const id = document.getElementById('kader-id').value;
@@ -3386,57 +3475,102 @@ function saveKaderForm(event) {
     return;
   }
 
+  const prevExisting = isEdit ? kaders.find(k => k.id === id) : null;
+  const angkatanVal = String(parseInt(document.getElementById('kader-angkatan').value, 10) || new Date().getFullYear()).slice(0, 10);
+  const rawNim = document.getElementById('kader-nim').value.trim();
+
+  let targetId = id;
+  let existingIdx = -1;
+  if (!isEdit) {
+    if (!isPlaceholderNim(rawNim)) {
+      existingIdx = kaders.findIndex(k => k.nim && String(k.nim).trim() === rawNim);
+      if (existingIdx !== -1) {
+        targetId = kaders[existingIdx].id;
+      }
+    }
+    if (!targetId) {
+      targetId = `KD-${angkatanVal}-${Math.floor(1000 + Math.random() * 9000)}`;
+    }
+  }
+
+  const prevRecord = prevExisting || (existingIdx !== -1 ? kaders[existingIdx] : {});
+  const uniqueKta = ensureUniqueKta(document.getElementById('kader-nokta').value.trim(), angkatanVal, targetId);
+
   const kaderData = {
-    id: id || `KDR-${Date.now().toString().slice(-6)}`,
-    noKta: document.getElementById('kader-nokta').value.trim(),
-    nik: document.getElementById('kader-nik').value.trim(),
-    nama: document.getElementById('kader-nama').value.trim(),
-    panggilan: document.getElementById('kader-panggilan').value.trim(),
-    nim: document.getElementById('kader-nim').value.trim(),
+    id: targetId,
+    noKta: uniqueKta,
+    nik: clampStr(document.getElementById('kader-nik').value, 20),
+    nama: clampStr(document.getElementById('kader-nama').value, 150),
+    panggilan: clampStr(document.getElementById('kader-panggilan').value, 50),
+    namaPanggilan: clampStr(document.getElementById('kader-panggilan').value, 50),
+    nim: clampStr(rawNim || '-', 30),
     gender: document.getElementById('kader-gender').value,
-    fakultas: document.getElementById('kader-fakultas').value.trim(),
-    jurusan: document.getElementById('kader-jurusan').value.trim(),
-    angkatan: parseInt(document.getElementById('kader-angkatan').value) || new Date().getFullYear(),
+    tempatLahir: prevRecord.tempatLahir || '',
+    tanggalLahir: prevRecord.tanggalLahir || '',
+    fakultas: clampStr(document.getElementById('kader-fakultas').value, 100),
+    jurusan: clampStr(document.getElementById('kader-jurusan').value, 100),
+    angkatan: angkatanVal,
+    statusKuliah: prevRecord.statusKuliah || 'Aktif',
+    statusKader: prevRecord.statusKader || 'Aktif',
+    statusKeaktifan: prevRecord.statusKeaktifan || 'Aktif',
     ttl: document.getElementById('kader-ttl').value.trim(),
-    whatsapp: document.getElementById('kader-whatsapp').value.trim(),
-    email: document.getElementById('kader-email').value.trim(),
+    whatsapp: clampStr(document.getElementById('kader-whatsapp').value, 30),
+    email: clampStr(document.getElementById('kader-email').value, 100),
     jabatan: document.getElementById('kader-jabatan').value.trim(),
     alamat: document.getElementById('kader-alamat').value.trim(),
     foto: document.getElementById('kader-foto-url').value || 'https://via.placeholder.com/120',
     kaderisasi: {
-      formal: document.getElementById('kader-formal').value,
-      tahunMapaba: document.getElementById('kader-tahun-mapaba').value.trim(),
-      penyelenggaraMapaba: document.getElementById('kader-penyelenggara-mapaba').value.trim(),
-      tahunPkd: document.getElementById('kader-tahun-pkd').value.trim(),
-      penyelenggaraPkd: document.getElementById('kader-penyelenggara-pkd').value.trim(),
-      tahunPkl: document.getElementById('kader-tahun-pkl').value.trim(),
-      penyelenggaraPkl: document.getElementById('kader-penyelenggara-pkl').value.trim(),
-      kopri: document.getElementById('kader-kopri').value
+      formal: clampStr(document.getElementById('kader-formal').value, 20),
+      tahunMapaba: clampStr(document.getElementById('kader-tahun-mapaba').value, 10),
+      penyelenggaraMapaba: clampStr(document.getElementById('kader-penyelenggara-mapaba').value, 150),
+      tahunPkd: clampStr(document.getElementById('kader-tahun-pkd').value, 10),
+      penyelenggaraPkd: clampStr(document.getElementById('kader-penyelenggara-pkd').value, 150),
+      tahunPkl: clampStr(document.getElementById('kader-tahun-pkl').value, 10),
+      penyelenggaraPkl: clampStr(document.getElementById('kader-penyelenggara-pkl').value, 150),
+      kopri: clampStr(document.getElementById('kader-kopri').value, 50),
+      tahunSig: prevRecord.kaderisasi?.tahunSig || '',
+      tahunSkk: prevRecord.kaderisasi?.tahunSkk || ''
     }
   };
 
+  let directSaved = false;
+  const cfg = getCloudConfig();
+  if (cfg && cfg.type === 'neon' && typeof executeNeonSql === 'function') {
+    try {
+      await executeNeonSql(buildSingleKaderUpsertSql(kaderData));
+      directSaved = true;
+      try {
+        const newSig = await getCloudSyncSignature();
+        if (newSig) lastCloudSignature = newSig;
+        lastCloudCheckAt = Date.now();
+      } catch (e) {}
+    } catch (neonErr) {
+      console.error('[NEON] Direct save kader gagal:', neonErr);
+      showToast('Gagal menyimpan kader ke Cloud Neon: ' + neonErr.message, 'error');
+      return;
+    }
+  }
+
   if (isEdit) {
-    const idx = kaders.findIndex(k => k.id === id);
+    const idx = kaders.findIndex(k => k.id === targetId);
     if (idx !== -1) {
       kaders[idx] = kaderData;
     } else {
       kaders.unshift(kaderData);
     }
-    showToast('Data kader berhasil diperbarui!', 'success');
+    showToast('Data kader berhasil diperbarui & tersimpan di Cloud!', 'success');
+  } else if (existingIdx !== -1) {
+    kaders[existingIdx] = kaderData;
+    showToast(`Data kader NIM ${kaderData.nim} berhasil diperbarui di Master Data & Cloud!`, 'success');
   } else {
-    // Cek apakah kader dengan NIM yang sama sudah terdaftar
-    const existingIdx = kaderData.nim ? kaders.findIndex(k => k.nim && k.nim === kaderData.nim) : -1;
-    if (existingIdx !== -1) {
-      kaderData.id = kaders[existingIdx].id;
-      kaders[existingIdx] = kaderData;
-      showToast(`Data kader NIM ${kaderData.nim} berhasil diperbarui di Master Data!`, 'success');
-    } else {
-      kaders.unshift(kaderData);
-      showToast('Kader baru berhasil ditambahkan ke Master Data!', 'success');
-    }
+    kaders.unshift(kaderData);
+    showToast(`Kader baru "${kaderData.nama}" berhasil ditambahkan (Total: ${kaders.length}) & tersimpan di Cloud!`, 'success');
   }
 
-  saveData();
+  saveToLocalStorageOnly();
+  if (!directSaved) {
+    saveData();
+  }
   closeKaderModal();
   renderKaderSection();
   renderMapabaSection();
@@ -3671,9 +3805,11 @@ function handleImportKaderFile(event) {
         const nama = row['Nama Lengkap'] || row['nama'] || row['Nama'];
         if (!nama) return;
 
+        const newKdrId = `KDR-${Date.now().toString().slice(-6)}-${i}`;
+        const newAngkatan = parseInt(row['Angkatan'] || row['angkatan']) || new Date().getFullYear();
         const newKader = {
-          id: `KDR-${Date.now().toString().slice(-6)}-${i}`,
-          noKta: String(row['No KTA'] || row['nokta'] || row['KTA'] || `1960.${Date.now()}`),
+          id: newKdrId,
+          noKta: ensureUniqueKta(row['No KTA'] || row['nokta'] || row['KTA'] || `13.01.${newAngkatan}.${Date.now().toString().slice(-3)}${i}`, newAngkatan, newKdrId),
           nik: String(row['NIK'] || row['nik'] || ''),
           nama: String(nama).trim(),
           panggilan: String(row['Nama Panggilan'] || row['Panggilan'] || ''),
@@ -4611,7 +4747,7 @@ function handleMabinkomFotoUpload(event) {
   });
 }
 
-function saveMabinkomForm(event) {
+async function saveMabinkomForm(event) {
   event.preventDefault();
 
   if (isKaderUser()) {
@@ -4623,7 +4759,7 @@ function saveMabinkomForm(event) {
   const isEdit = !!id;
 
   const data = {
-    id: id || `MBK-${Date.now().toString().slice(-4)}`,
+    id: id || `MBK-${Date.now().toString().slice(-5)}`,
     nama: document.getElementById('mabinkom-nama').value.trim(),
     jabatan: document.getElementById('mabinkom-jabatan').value,
     profesi: document.getElementById('mabinkom-profesi').value.trim(),
@@ -4635,6 +4771,32 @@ function saveMabinkomForm(event) {
     foto: document.getElementById('mabinkom-foto-url').value || 'https://via.placeholder.com/120'
   };
 
+  let directSaved = false;
+  const cfg = getCloudConfig();
+  if (cfg && cfg.type === 'neon' && typeof executeNeonSql === 'function') {
+    try {
+      const q = `
+        INSERT INTO tb_mabinkom (id, nama, jabatan, profesi, instansi, angkatan, kontak, email, alamat, foto, status)
+        VALUES (${sqlEscape(data.id)}, ${sqlEscape(data.nama)}, ${sqlEscape(data.jabatan)}, ${sqlEscape(data.profesi)}, ${sqlEscape(data.instansi)}, ${sqlEscape(data.angkatan)}, ${sqlEscape(data.whatsapp)}, ${sqlEscape(data.email)}, ${sqlEscape(data.alamat)}, ${sqlEscape(data.foto)}, 'Aktif')
+        ON CONFLICT (id) DO UPDATE SET
+          nama = EXCLUDED.nama, jabatan = EXCLUDED.jabatan, profesi = EXCLUDED.profesi,
+          instansi = EXCLUDED.instansi, angkatan = EXCLUDED.angkatan, kontak = EXCLUDED.kontak,
+          email = EXCLUDED.email, alamat = EXCLUDED.alamat, foto = EXCLUDED.foto;
+      `;
+      await executeNeonSql(q);
+      directSaved = true;
+      try {
+        const newSig = await getCloudSyncSignature();
+        if (newSig) lastCloudSignature = newSig;
+        lastCloudCheckAt = Date.now();
+      } catch (e) {}
+    } catch (neonErr) {
+      console.error('[NEON] Direct save mabinkom gagal:', neonErr);
+      showToast('Gagal menyimpan Mabinkom ke Cloud Neon: ' + neonErr.message, 'error');
+      return;
+    }
+  }
+
   if (isEdit) {
     const idx = mabinkom.findIndex(m => m.id === id);
     if (idx !== -1) mabinkom[idx] = data;
@@ -4644,7 +4806,8 @@ function saveMabinkomForm(event) {
     showToast('Pembina baru berhasil ditambahkan!', 'success');
   }
 
-  saveData();
+  saveToLocalStorageOnly();
+  if (!directSaved) saveData();
   closeMabinkomModal();
   renderMabinkomSection();
 }
@@ -12172,70 +12335,61 @@ async function handleJoinKaderFormSubmit(event) {
       const kopri = (gender === 'Perempuan') ? (document.getElementById('join-kopri')?.value || '-') : '-';
 
       const generatedId = `KD-${angkatan}-${Math.floor(1000 + Math.random() * 9000)}`;
-      const generatedKta = `13.01.${angkatan}.${Math.floor(100 + Math.random() * 900)}`;
-
-      const existingIdx = kaders.findIndex(k => k.nim === nim);
+      const existingIdx = !isPlaceholderNim(nim)
+        ? kaders.findIndex(k => k.nim && String(k.nim).trim() === nim)
+        : -1;
       const finalId = existingIdx !== -1 ? (kaders[existingIdx].id || generatedId) : generatedId;
-      const finalKta = existingIdx !== -1 ? (kaders[existingIdx].noKta || generatedKta) : generatedKta;
+      const finalKta = existingIdx !== -1 && kaders[existingIdx].noKta
+        ? kaders[existingIdx].noKta
+        : ensureUniqueKta('', angkatan, finalId);
 
       const newKader = {
         id: finalId,
         noKta: finalKta,
-        nik: nik,
-        nim: nim,
-        nama: nama,
-        panggilan: panggilan || nama,
-        namaPanggilan: panggilan || nama,
-        gender: gender,
-        tempatLahir: tempatLahir,
+        nik: clampStr(nik, 20),
+        nim: clampStr(nim || '-', 30),
+        nama: clampStr(nama, 150),
+        panggilan: clampStr(panggilan || nama, 50),
+        namaPanggilan: clampStr(panggilan || nama, 50),
+        gender: clampStr(gender, 20),
+        tempatLahir: clampStr(tempatLahir, 100),
         tanggalLahir: tanggalLahir,
         ttl: tempatLahir ? `${tempatLahir}, ${tanggalLahir || ''}` : (tanggalLahir || '-'),
-        fakultas: fakultas,
-        jurusan: jurusan,
-        angkatan: String(angkatan),
+        fakultas: clampStr(fakultas, 100),
+        jurusan: clampStr(jurusan, 100),
+        angkatan: clampStr(angkatan, 10),
         statusKuliah: 'Aktif',
         statusKader: 'Aktif',
         statusKeaktifan: 'Aktif',
-        whatsapp: whatsapp,
-        email: email,
+        whatsapp: clampStr(whatsapp, 30),
+        email: clampStr(email, 100),
         alamat: alamat,
         jabatan: jabatan,
         foto: foto,
         kaderisasi: {
-          formal: formal,
-          tahunMapaba: tahunMapaba,
-          penyelenggaraMapaba: penyMapaba,
-          tahunPkd: formal === 'PKD' ? String(angkatan) : '',
+          formal: clampStr(formal, 20),
+          tahunMapaba: clampStr(tahunMapaba, 10),
+          penyelenggaraMapaba: clampStr(penyMapaba, 150),
+          tahunPkd: formal === 'PKD' ? clampStr(angkatan, 10) : '',
           penyelenggaraPkd: formal === 'PKD' ? 'PC PMII Kab. Sumenep' : '',
-          kopri: kopri
+          kopri: clampStr(kopri, 50)
         }
       };
 
+      let directJoinSaved = false;
       if (typeof executeNeonSql === 'function') {
         try {
-          const sql = `
-            INSERT INTO tb_kader (
-              id, no_kta, nik, nim, nama, nama_panggilan, gender, tempat_lahir, tanggal_lahir,
-              fakultas, jurusan, angkatan, status_kuliah, alamat, whatsapp, email, foto,
-              status_kader, formal, tahun_mapaba, penyelenggara_mapaba, kopri
-            ) VALUES (
-              ${sqlEscape(newKader.id)}, ${sqlEscape(newKader.noKta)}, ${sqlEscape(newKader.nik)}, ${sqlEscape(newKader.nim)},
-              ${sqlEscape(newKader.nama)}, ${sqlEscape(newKader.namaPanggilan)}, ${sqlEscape(newKader.gender)},
-              ${sqlEscape(newKader.tempatLahir)}, ${newKader.tanggalLahir ? sqlEscape(newKader.tanggalLahir) : 'NULL'},
-              ${sqlEscape(newKader.fakultas)}, ${sqlEscape(newKader.jurusan)}, ${sqlEscape(String(newKader.angkatan))},
-              'Aktif', ${sqlEscape(newKader.alamat)}, ${sqlEscape(newKader.whatsapp)}, ${sqlEscape(newKader.email)},
-              ${sqlEscape(newKader.foto)}, 'Aktif', ${sqlEscape(newKader.kaderisasi.formal)},
-              ${sqlEscape(newKader.kaderisasi.tahunMapaba)}, ${sqlEscape(newKader.kaderisasi.penyelenggaraMapaba)},
-              ${sqlEscape(newKader.kaderisasi.kopri)}
-            ) ON CONFLICT (id) DO UPDATE SET
-              nama = EXCLUDED.nama, nama_panggilan = EXCLUDED.nama_panggilan, no_kta = EXCLUDED.no_kta,
-              nim = EXCLUDED.nim, fakultas = EXCLUDED.fakultas, jurusan = EXCLUDED.jurusan,
-              angkatan = EXCLUDED.angkatan, whatsapp = EXCLUDED.whatsapp, foto = COALESCE(EXCLUDED.foto, tb_kader.foto),
-              updated_at = CURRENT_TIMESTAMP;
-          `;
-          await executeNeonSql(sql);
+          await executeNeonSql(buildSingleKaderUpsertSql(newKader));
+          directJoinSaved = true;
+          try {
+            const newSig = await getCloudSyncSignature();
+            if (newSig) lastCloudSignature = newSig;
+            lastCloudCheckAt = Date.now();
+          } catch (e) {}
         } catch (neonErr) {
-          console.warn('Gagal simpan langsung kader ke Neon:', neonErr);
+          console.error('Gagal simpan langsung kader ke Neon:', neonErr);
+          showToast('Gagal menyimpan kader ke Cloud Neon: ' + neonErr.message, 'error');
+          return;
         }
       }
 
@@ -12244,7 +12398,8 @@ async function handleJoinKaderFormSubmit(event) {
       } else {
         kaders.unshift(newKader);
       }
-      saveData();
+      saveToLocalStorageOnly();
+      if (!directJoinSaved) saveData();
       newlyJoinedKaderId = newKader.id;
 
       if (typeof renderKaderTable === 'function') renderKaderTable();
