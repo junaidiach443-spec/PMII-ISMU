@@ -5,6 +5,7 @@
 -- ====================================================================
 
 -- 1. Tabel Profil & Identitas Komisariat
+DROP TABLE IF EXISTS tb_materi_pmii CASCADE;
 DROP TABLE IF EXISTS tb_suara_perubahan CASCADE;
 DROP TABLE IF EXISTS tb_presensi_rapat CASCADE;
 DROP TABLE IF EXISTS tb_rapat CASCADE;
@@ -52,6 +53,20 @@ CREATE TABLE tb_users (
   email VARCHAR(150),
   status VARCHAR(20) DEFAULT 'aktif',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 13. Tabel Materi Ke-PMII-an (Ringkasan Teks + Tautan PDF/Drive/Video Hemat Kuota)
+CREATE TABLE IF NOT EXISTS tb_materi_pmii (
+  id VARCHAR(50) PRIMARY KEY,
+  kategori VARCHAR(20) NOT NULL DEFAULT 'MAPABA',
+  judul VARCHAR(200) NOT NULL,
+  pemateri VARCHAR(150),
+  ringkasan TEXT,
+  link_pdf TEXT,
+  link_video TEXT,
+  urutan INTEGER DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 INSERT INTO tb_users (username, password_hash, nama_lengkap, role, email, status)
@@ -126,6 +141,20 @@ CREATE TABLE tb_mabinkom (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 13. Tabel Materi Ke-PMII-an (Ringkasan Teks + Tautan PDF/Drive/Video Hemat Kuota)
+CREATE TABLE IF NOT EXISTS tb_materi_pmii (
+  id VARCHAR(50) PRIMARY KEY,
+  kategori VARCHAR(20) NOT NULL DEFAULT 'MAPABA',
+  judul VARCHAR(200) NOT NULL,
+  pemateri VARCHAR(150),
+  ringkasan TEXT,
+  link_pdf TEXT,
+  link_video TEXT,
+  urutan INTEGER DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 INSERT INTO tb_mabinkom (id, nama, gelar, jabatan, periode, kiprah, profesi, kontak, foto, status)
 VALUES 
 ('MBN-001', 'Dr. KH. Achmad Fauzi', 'M.Pd.I', 'Ketua Dewan Pembina', '2026-2027', 'Mantan Ketua Umum PK PMII ISMU Angkatan 2008 & Dosen Senior Pascasarjana', 'Akademisi & Pimpinan Yayasan', '081233445566', 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=300&q=80', 'Aktif'),
@@ -162,6 +191,20 @@ CREATE TABLE tb_periode_pengurus (
   is_aktif BOOLEAN NOT NULL DEFAULT FALSE,
   sk_pengesahan VARCHAR(150),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 13. Tabel Materi Ke-PMII-an (Ringkasan Teks + Tautan PDF/Drive/Video Hemat Kuota)
+CREATE TABLE IF NOT EXISTS tb_materi_pmii (
+  id VARCHAR(50) PRIMARY KEY,
+  kategori VARCHAR(20) NOT NULL DEFAULT 'MAPABA',
+  judul VARCHAR(200) NOT NULL,
+  pemateri VARCHAR(150),
+  ringkasan TEXT,
+  link_pdf TEXT,
+  link_video TEXT,
+  urutan INTEGER DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 INSERT INTO tb_periode_pengurus (periode, tema, is_aktif, sk_pengesahan)
@@ -210,6 +253,20 @@ CREATE TABLE tb_ketum_kom (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 13. Tabel Materi Ke-PMII-an (Ringkasan Teks + Tautan PDF/Drive/Video Hemat Kuota)
+CREATE TABLE IF NOT EXISTS tb_materi_pmii (
+  id VARCHAR(50) PRIMARY KEY,
+  kategori VARCHAR(20) NOT NULL DEFAULT 'MAPABA',
+  judul VARCHAR(200) NOT NULL,
+  pemateri VARCHAR(150),
+  ringkasan TEXT,
+  link_pdf TEXT,
+  link_video TEXT,
+  urutan INTEGER DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 INSERT INTO tb_ketum_kom (id, nama, periode, tahun_mulai, tahun_selesai, foto, profesi_sekarang, kontak, fakultas, status, visi, prestasi)
 VALUES 
 ('KTM-001', 'Sahabat M. Ilham Fathoni', '2026-2027', '2026', '2027', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80', 'Mahasiswa Tingkat Akhir & Aktivis Kampus', '081234567890', 'Fakultas Tarbiyah', 'Aktif Menjabat', 'Menjadikan PMII ISMU sebagai episentrum kaderisasi berbasis riset dan pengabdian masyarakat.', 'Membawa penambahan kader terbanyak pada MAPABA 2026'),
@@ -227,6 +284,20 @@ CREATE TABLE tb_pemasukan (
   pic VARCHAR(150) NOT NULL,
   jumlah NUMERIC(15,2) NOT NULL DEFAULT 0.00,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 13. Tabel Materi Ke-PMII-an (Ringkasan Teks + Tautan PDF/Drive/Video Hemat Kuota)
+CREATE TABLE IF NOT EXISTS tb_materi_pmii (
+  id VARCHAR(50) PRIMARY KEY,
+  kategori VARCHAR(20) NOT NULL DEFAULT 'MAPABA',
+  judul VARCHAR(200) NOT NULL,
+  pemateri VARCHAR(150),
+  ringkasan TEXT,
+  link_pdf TEXT,
+  link_video TEXT,
+  urutan INTEGER DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 INSERT INTO tb_pemasukan (id, bukti, tanggal, kategori, keterangan, diterima_dari, pic, jumlah)
@@ -249,6 +320,20 @@ CREATE TABLE tb_pengeluaran (
   pic VARCHAR(150) NOT NULL,
   jumlah NUMERIC(15,2) NOT NULL DEFAULT 0.00,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 13. Tabel Materi Ke-PMII-an (Ringkasan Teks + Tautan PDF/Drive/Video Hemat Kuota)
+CREATE TABLE IF NOT EXISTS tb_materi_pmii (
+  id VARCHAR(50) PRIMARY KEY,
+  kategori VARCHAR(20) NOT NULL DEFAULT 'MAPABA',
+  judul VARCHAR(200) NOT NULL,
+  pemateri VARCHAR(150),
+  ringkasan TEXT,
+  link_pdf TEXT,
+  link_video TEXT,
+  urutan INTEGER DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 INSERT INTO tb_pengeluaran (id, pos, bukti, tanggal, kategori, kegiatan, keterangan, pic, jumlah)
@@ -277,6 +362,20 @@ CREATE TABLE tb_anggaran_rab (
   status VARCHAR(50) NOT NULL DEFAULT 'Menunggu Kas',
   keterangan TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 13. Tabel Materi Ke-PMII-an (Ringkasan Teks + Tautan PDF/Drive/Video Hemat Kuota)
+CREATE TABLE IF NOT EXISTS tb_materi_pmii (
+  id VARCHAR(50) PRIMARY KEY,
+  kategori VARCHAR(20) NOT NULL DEFAULT 'MAPABA',
+  judul VARCHAR(200) NOT NULL,
+  pemateri VARCHAR(150),
+  ringkasan TEXT,
+  link_pdf TEXT,
+  link_video TEXT,
+  urutan INTEGER DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 INSERT INTO tb_anggaran_rab (id, pos, kegiatan, nama, jumlah, tanggal_target, status, keterangan)
@@ -324,6 +423,20 @@ CREATE TABLE tb_presensi_rapat (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 13. Tabel Materi Ke-PMII-an (Ringkasan Teks + Tautan PDF/Drive/Video Hemat Kuota)
+CREATE TABLE IF NOT EXISTS tb_materi_pmii (
+  id VARCHAR(50) PRIMARY KEY,
+  kategori VARCHAR(20) NOT NULL DEFAULT 'MAPABA',
+  judul VARCHAR(200) NOT NULL,
+  pemateri VARCHAR(150),
+  ringkasan TEXT,
+  link_pdf TEXT,
+  link_video TEXT,
+  urutan INTEGER DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 INSERT INTO tb_presensi_rapat (rapat_id, pengurus_id, nama, jabatan, status, keterangan)
 VALUES 
 ('RPT-2026-001', 'PGR-001', 'Ahmad Zainuri', 'Ketua Umum', 'Hadir', 'Memimpin jalannya rapat pleno'),
@@ -357,5 +470,34 @@ CREATE TABLE IF NOT EXISTS tb_suara_perubahan (
   catatan_admin TEXT,
   tanggal DATE NOT NULL DEFAULT CURRENT_DATE,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 13. Tabel Materi Ke-PMII-an (Ringkasan Teks + Tautan PDF/Drive/Video Hemat Kuota)
+CREATE TABLE IF NOT EXISTS tb_materi_pmii (
+  id VARCHAR(50) PRIMARY KEY,
+  kategori VARCHAR(20) NOT NULL DEFAULT 'MAPABA',
+  judul VARCHAR(200) NOT NULL,
+  pemateri VARCHAR(150),
+  ringkasan TEXT,
+  link_pdf TEXT,
+  link_video TEXT,
+  urutan INTEGER DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+
+-- 13. Tabel Materi Ke-PMII-an (Ringkasan Teks + Tautan PDF/Drive/Video Hemat Kuota)
+CREATE TABLE IF NOT EXISTS tb_materi_pmii (
+  id VARCHAR(50) PRIMARY KEY,
+  kategori VARCHAR(20) NOT NULL DEFAULT 'MAPABA',
+  judul VARCHAR(200) NOT NULL,
+  pemateri VARCHAR(150),
+  ringkasan TEXT,
+  link_pdf TEXT,
+  link_video TEXT,
+  urutan INTEGER DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

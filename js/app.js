@@ -17,6 +17,7 @@ let ketumKom = [];
 let anggaran = [];
 let rapat = [];
 let suaraPerubahan = [];
+let materiList = [];
 let fakultasProdiList = [];
 
 let currentTab = 'dashboard';
@@ -38,6 +39,7 @@ let currentPengeluaranDetail = null;
 let currentAnggaranDetail = null;
 let currentRapatDetail = null;
 let currentSuaraDetail = null;
+let currentMateriRead = null;
 
 // Filter States - Kader Lanjut
 let searchKaderQuery = '';
@@ -85,6 +87,10 @@ let searchRapatQuery = '';
 let searchSuaraQuery = '';
 let filterSuaraKategori = 'all';
 let filterSuaraStatus = 'all';
+
+// Filter States - Materi PMII (MAPABA & PKD)
+let activeMateriKategori = 'MAPABA';
+let searchMateriQuery = '';
 
 // Chart Instances
 let chartKaderFakultasInstance = null;
@@ -213,7 +219,7 @@ function applyUserRolePermissions() {
     document.body.classList.add('role-kader');
     suaraPerubahan = [];
     try { localStorage.removeItem('pmii_suara_perubahan'); } catch (e) {}
-    const cadreAllowedTabs = ['dashboard', 'kader', 'mapaba', 'pkd', 'mabinkom', 'ika', 'pengurus', 'ketum', 'kta', 'joinkader', 'suara'];
+    const cadreAllowedTabs = ['dashboard', 'kader', 'mapaba', 'pkd', 'mabinkom', 'ika', 'materi', 'pengurus', 'ketum', 'kta', 'joinkader', 'suara'];
     if (typeof currentTab !== 'undefined' && !cadreAllowedTabs.includes(currentTab)) {
       if (typeof switchTab === 'function') switchTab('dashboard');
     }
@@ -811,6 +817,14 @@ function loadFromLocalStorage() {
       suaraPerubahan = [];
     }
 
+    try {
+      const savedMateri = localStorage.getItem('pmii_materi');
+      const parsedMateri = savedMateri ? JSON.parse(savedMateri) : [];
+      materiList = Array.isArray(parsedMateri) ? parsedMateri : [];
+    } catch (e) {
+      materiList = [];
+    }
+
     // Load Daftar Tahun Khidmat & Periode Aktif
     const savedTahunKhidmatList = localStorage.getItem('pmii_tahun_khidmat_list');
     tahunKhidmatList = savedTahunKhidmatList ? JSON.parse(savedTahunKhidmatList) : (typeof defaultTahunKhidmatList !== 'undefined' ? defaultTahunKhidmatList : []);
@@ -885,6 +899,7 @@ function saveToLocalStorageOnly() {
   localStorage.setItem('pmii_pengurus', JSON.stringify(pengurus));
   localStorage.setItem('pmii_ketum', JSON.stringify(ketumKom));
   localStorage.setItem('pmii_anggaran', JSON.stringify(anggaran));
+  localStorage.setItem('pmii_materi', JSON.stringify(materiList));
   if (currentUser && !isKaderUser()) {
     localStorage.setItem('pmii_suara_perubahan', JSON.stringify(suaraPerubahan));
   } else {
@@ -1294,6 +1309,7 @@ const CLOUD_SYNC_SIGNATURE_EXPR = `concat_ws('|',
   (SELECT count(*) FROM tb_rapat),
   (SELECT count(*) FROM tb_presensi_rapat),
   (SELECT count(*) || ':' || COALESCE(sum(length(status || COALESCE(catatan_admin,''))), 0) FROM tb_suara_perubahan),
+  (SELECT count(*) || ':' || COALESCE(max(updated_at)::text, '') FROM tb_materi_pmii),
   (SELECT COALESCE(updated_at::text, '') FROM tb_komisariat WHERE id = 1)
 )`;
 
@@ -1325,6 +1341,7 @@ async function fetchDataFromCloud(silent = false) {
       let komRows = [], kdrRows = [], mbnRows = [], ikaRows = [], pmsRows = [], pngRows = [];
       let agrRows = [], prdRows = [], strRows = [], ktmRows = [], rptRows = [], prsRows = [];
       let suaraRows = [];
+      let materiRows = [];
       const includeSuara = !!(currentUser && !isKaderUser());
 
       try {
@@ -1339,6 +1356,7 @@ async function fetchDataFromCloud(silent = false) {
             (SELECT json_agg(t) FROM (SELECT * FROM tb_kader ORDER BY angkatan DESC, nama ASC) t) as kader,
             (SELECT json_agg(t) FROM (SELECT * FROM tb_mabinkom ORDER BY id ASC) t) as mabinkom,
             (SELECT json_agg(t) FROM (SELECT * FROM tb_ika ORDER BY angkatan DESC, nama ASC) t) as ika,
+            (SELECT json_agg(t) FROM (SELECT * FROM tb_materi_pmii ORDER BY kategori ASC, urutan ASC, id ASC) t) as materi,
             (SELECT json_agg(t) FROM (SELECT * FROM tb_pemasukan ORDER BY tanggal DESC, id DESC) t) as pemasukan,
             (SELECT json_agg(t) FROM (SELECT * FROM tb_pengeluaran ORDER BY tanggal DESC, id DESC) t) as pengeluaran,
             (SELECT json_agg(t) FROM (SELECT * FROM tb_anggaran_rab ORDER BY pos ASC, id ASC) t) as anggaran,
@@ -1357,6 +1375,7 @@ async function fetchDataFromCloud(silent = false) {
           kdrRows = b.kader || [];
           mbnRows = b.mabinkom || [];
           ikaRows = b.ika || [];
+          materiRows = b.materi || [];
           pmsRows = b.pemasukan || [];
           pngRows = b.pengeluaran || [];
           agrRows = b.anggaran || [];
@@ -1638,8 +1657,22 @@ async function fetchDataFromCloud(silent = false) {
         suaraPerubahan = [];
       }
 
+      // 11. Materi Ke-PMII-an (MAPABA & PKD)
+      if (Array.isArray(materiRows)) {
+        materiList = materiRows.map(r => ({
+          id: r.id,
+          kategori: r.kategori || 'MAPABA',
+          judul: r.judul || '',
+          pemateri: r.pemateri || '',
+          ringkasan: r.ringkasan || '',
+          linkPdf: r.link_pdf || '',
+          linkVideo: r.link_video || '',
+          urutan: Number(r.urutan) || 1
+        }));
+      }
+
       // Cek apakah data berubah untuk efisiensi render
-      const currentFingerprint = `${kaders.length}|${mabinkom.length}|${ikaList.length}|${pemasukan.length}|${pengeluaran.length}|${anggaran.length}|${pengurus.length}|${ketumKom.length}|${rapat.length}|${suaraPerubahan.length}|${suaraPerubahan.filter(s => s.status === 'Baru').length}|${kaders[0]?.id || ''}|${ikaList[0]?.id || ''}|${pengeluaran[0]?.id || ''}|${pemasukan[0]?.id || ''}|${komisariat.nama || ''}`;
+      const currentFingerprint = `${kaders.length}|${mabinkom.length}|${ikaList.length}|${materiList.length}|${pemasukan.length}|${pengeluaran.length}|${anggaran.length}|${pengurus.length}|${ketumKom.length}|${rapat.length}|${suaraPerubahan.length}|${suaraPerubahan.filter(s => s.status === 'Baru').length}|${kaders[0]?.id || ''}|${ikaList[0]?.id || ''}|${pengeluaran[0]?.id || ''}|${pemasukan[0]?.id || ''}|${komisariat.nama || ''}`;
       const isDataChanged = (currentFingerprint !== lastDataFingerprint);
       lastDataFingerprint = currentFingerprint;
 
@@ -2272,7 +2305,7 @@ function toggleNewPassVisibility() {
 }
 
 function switchTab(tabName) {
-  const cadreAllowedTabs = ['dashboard', 'kader', 'mapaba', 'pkd', 'mabinkom', 'ika', 'pengurus', 'ketum', 'kta', 'joinkader', 'suara'];
+  const cadreAllowedTabs = ['dashboard', 'kader', 'mapaba', 'pkd', 'mabinkom', 'ika', 'materi', 'pengurus', 'ketum', 'kta', 'joinkader', 'suara'];
   if (isKaderUser() && !cadreAllowedTabs.includes(tabName)) {
     tabName = 'dashboard';
   }
@@ -2289,7 +2322,7 @@ function switchTab(tabName) {
   currentTab = tabName;
 
   const tabIds = [
-    'dashboard', 'kader', 'mapaba', 'pkd', 'mabinkom', 'ika', 'pengurus', 'ketum', 'kta', 'joinkader', 'suara', 'rapat', 'broadcast',
+    'dashboard', 'kader', 'mapaba', 'pkd', 'mabinkom', 'ika', 'materi', 'pengurus', 'ketum', 'kta', 'joinkader', 'suara', 'rapat', 'broadcast',
     'pemasukan', 'pengeluaran', 'anggaran', 'laporan', 'pengaturan'
   ];
 
@@ -2323,6 +2356,7 @@ function switchTab(tabName) {
   if (tabName === 'pkd') renderPkdSection();
   if (tabName === 'mabinkom') renderMabinkomSection();
   if (tabName === 'ika') renderIkaSection();
+  if (tabName === 'materi') renderMateriSection();
   if (tabName === 'pengurus') renderPengurusSection();
   if (tabName === 'ketum') renderKetumSection();
   if (tabName === 'kta') renderKtaSection();
@@ -2335,6 +2369,17 @@ function switchTab(tabName) {
   if (tabName === 'anggaran') renderAnggaranSection();
   if (tabName === 'laporan') renderLaporanSection();
   if (tabName === 'pengaturan') loadPengaturanForm();
+
+  // Submenu Materi PMII: tetap terbuka ketika tab Materi aktif
+  const subnavMateriWrapper = document.getElementById('subnav-materi-wrapper');
+  const subnavMateriChevron = document.getElementById('materi-nav-chevron');
+  if (tabName === 'materi') {
+    if (subnavMateriWrapper) subnavMateriWrapper.classList.remove('hidden');
+    if (subnavMateriChevron) subnavMateriChevron.classList.add('rotate-180');
+  } else {
+    if (subnavMateriWrapper) subnavMateriWrapper.classList.add('hidden');
+    if (subnavMateriChevron) subnavMateriChevron.classList.remove('rotate-180');
+  }
 
   // Submenu Pos Pengeluaran: hanya terbuka ketika menu Pengeluaran Kas dipilih
   const subnavPengWrapper = document.getElementById('subnav-pengeluaran-wrapper');
@@ -11875,6 +11920,7 @@ function backupDatabase() {
     rapat,
     anggaran,
     suaraPerubahan,
+    materiList,
     fakultasProdi: getFakultasProdiList()
   };
 
@@ -11907,6 +11953,7 @@ function restoreDatabase(event) {
       if (Array.isArray(data.rapat)) rapat = data.rapat;
       if (Array.isArray(data.anggaran)) anggaran = data.anggaran;
       if (Array.isArray(data.suaraPerubahan) && !isKaderUser()) suaraPerubahan = data.suaraPerubahan;
+      if (Array.isArray(data.materiList)) materiList = data.materiList;
       if (Array.isArray(data.fakultasProdi)) {
         fakultasProdiList = data.fakultasProdi;
         localStorage.setItem('pmii_fakultas_prodi', JSON.stringify(fakultasProdiList));
@@ -13047,5 +13094,404 @@ function exportSuaraPerubahanExcel() {
   XLSX.utils.book_append_sheet(wb, ws, 'Suara Perubahan');
   XLSX.writeFile(wb, `Suara_Perubahan_PMII_${(komisariat.nama || 'Komisariat').replace(/\s+/g, '_')}.xlsx`);
   showToast(`Berhasil mengekspor ${rows.length} masukan Suara Perubahan ke Excel!`, 'success');
+}
+
+// ==========================================
+// 14. MODUL MATERI PMII (MAPABA & PKD)
+// ==========================================
+function toggleMateriSubnav() {
+  const wrapper = document.getElementById('subnav-materi-wrapper');
+  const chevron = document.getElementById('materi-nav-chevron');
+  if (!wrapper) return;
+  const willOpen = wrapper.classList.contains('hidden');
+  wrapper.classList.toggle('hidden', !willOpen);
+  if (chevron) chevron.classList.toggle('rotate-180', willOpen);
+}
+
+function switchMateriSubmenu(kategori) {
+  activeMateriKategori = (kategori === 'PKD') ? 'PKD' : 'MAPABA';
+  if (currentTab !== 'materi') {
+    switchTab('materi');
+  } else {
+    toggleMobileSidebar(false);
+    renderMateriSection();
+  }
+}
+
+function updateMateriSubnavTabs() {
+  const configs = [
+    { kat: 'MAPABA', id: 'btn-subnav-materi-mapaba', activeCls: 'w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-blue-900 bg-blue-100 transition text-left border-l-2 border-blue-700', hoverCls: 'hover:text-blue-700 hover:bg-blue-50/80' },
+    { kat: 'PKD', id: 'btn-subnav-materi-pkd', activeCls: 'w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-amber-900 bg-amber-100 transition text-left border-l-2 border-amber-600', hoverCls: 'hover:text-amber-700 hover:bg-amber-50/80' }
+  ];
+  configs.forEach(c => {
+    const btn = document.getElementById(c.id);
+    if (!btn) return;
+    if (currentTab === 'materi' && activeMateriKategori === c.kat) {
+      btn.className = c.activeCls;
+    } else {
+      btn.className = `w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-500 ${c.hoverCls} transition text-left`;
+    }
+  });
+}
+
+function getReadMateriIds() {
+  try {
+    const arr = JSON.parse(localStorage.getItem('pmii_materi_dibaca') || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function getSafeExternalUrl(u) {
+  const s = String(u || '').trim();
+  if (!s) return '';
+  try {
+    const x = new URL(s);
+    return (x.protocol === 'https:' || x.protocol === 'http:') ? x.href : '';
+  } catch (e) { return ''; }
+}
+
+function getPdfEmbedUrl(u) {
+  const s = getSafeExternalUrl(u);
+  if (!s) return '';
+  const x = new URL(s);
+  if (x.hostname === 'drive.google.com') {
+    const m = x.pathname.match(/\/file\/d\/([\w-]+)/);
+    const id = m ? m[1] : x.searchParams.get('id');
+    if (id && /^[\w-]+$/.test(id)) return `https://drive.google.com/file/d/${id}/preview`;
+  }
+  if (x.hostname === 'docs.google.com') {
+    const m = x.pathname.match(/\/(document|presentation|spreadsheets)\/d\/([\w-]+)/);
+    if (m) return `https://docs.google.com/${m[1]}/d/${m[2]}/preview`;
+  }
+  if (/\.pdf$/i.test(x.pathname)) return `https://docs.google.com/viewer?embedded=true&url=${encodeURIComponent(s)}`;
+  return '';
+}
+
+function renderMateriSection() {
+  const kat = activeMateriKategori === 'PKD' ? 'PKD' : 'MAPABA';
+  const badge = document.getElementById('materi-active-badge');
+  const title = document.getElementById('materi-header-title');
+  const pillM = document.getElementById('materi-pill-mapaba');
+  const pillP = document.getElementById('materi-pill-pkd');
+  const countEl = document.getElementById('materi-count-label');
+  const container = document.getElementById('materi-grid-container');
+
+  if (badge) {
+    badge.textContent = kat;
+    badge.className = kat === 'PKD'
+      ? 'px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold uppercase tracking-wider'
+      : 'px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold uppercase tracking-wider';
+  }
+  if (title) title.textContent = kat === 'PKD' ? 'Materi Kaderisasi (PKD)' : 'Materi Ke-PMII-an (MAPABA)';
+  if (pillM) pillM.className = kat === 'MAPABA' ? 'px-4 py-2 rounded-xl text-xs font-bold bg-blue-700 text-white shadow-xs transition cursor-pointer' : 'px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 transition cursor-pointer';
+  if (pillP) pillP.className = kat === 'PKD' ? 'px-4 py-2 rounded-xl text-xs font-bold bg-amber-600 text-white shadow-xs transition cursor-pointer' : 'px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 transition cursor-pointer';
+
+  updateMateriSubnavTabs();
+
+  const q = (searchMateriQuery || '').toLowerCase();
+  const filtered = (materiList || []).filter(m => {
+    if ((m.kategori || 'MAPABA').toUpperCase() !== kat) return false;
+    if (!q) return true;
+    return (m.judul || '').toLowerCase().includes(q) || (m.pemateri || '').toLowerCase().includes(q) || (m.ringkasan || '').toLowerCase().includes(q);
+  }).sort((a, b) => (Number(a.urutan) || 99) - (Number(b.urutan) || 99));
+
+  if (countEl) countEl.textContent = `${filtered.length} materi ${kat}`;
+  if (!container) return;
+
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <div class="md:col-span-2 lg:col-span-3 bg-white rounded-2xl border border-slate-100 p-10 text-center text-slate-400">
+        <i data-lucide="book-open" class="w-10 h-10 mx-auto mb-2 text-slate-300"></i>
+        <p class="font-bold text-sm text-slate-600">Belum ada materi ${kat}</p>
+        <p class="text-xs text-slate-400 mt-1">Admin dapat menekan tombol <strong>+ Tambah Materi</strong> untuk mengisi modul.</p>
+      </div>
+    `;
+    initLucide();
+    return;
+  }
+
+  const readIds = new Set(getReadMateriIds());
+  const isKader = isKaderUser();
+  const katCls = kat === 'PKD' ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-blue-100 text-blue-800 border-blue-200';
+
+  container.innerHTML = filtered.map(m => {
+    const safeId = escapeHtml(m.id);
+    const isRead = readIds.has(m.id);
+    return `
+      <div class="bg-white rounded-2xl border ${isRead ? 'border-emerald-200' : 'border-slate-100'} shadow-xs hover:shadow-md transition p-5 flex flex-col justify-between gap-4">
+        <div class="space-y-2.5 cursor-pointer" onclick="openBacaMateriModal('${safeId}')">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${katCls}">${kat}</span>
+              ${isRead ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Dibaca</span>' : ''}
+            </div>
+            <span class="text-[10px] font-mono text-slate-400 font-bold">#${Number(m.urutan) || 1}</span>
+          </div>
+          <h3 class="font-extrabold text-sm text-slate-900 leading-snug hover:text-blue-700 transition">${escapeHtml(m.judul)}</h3>
+          <p class="text-[11px] text-slate-500 font-medium">${escapeHtml(m.pemateri || 'Tim Kaderisasi PK PMII ISMU')}</p>
+          <p class="text-xs text-slate-600 line-clamp-3 leading-relaxed">${m.ringkasan ? escapeHtml(m.ringkasan) : (m.linkPdf ? '📄 Materi dalam bentuk PDF — klik Baca Materi untuk membuka.' : '')}</p>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+          <button type="button" onclick="openBacaMateriModal('${safeId}')"
+            class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition cursor-pointer">
+            Baca Materi
+          </button>
+          <div class="flex items-center gap-1">
+            ${getSafeExternalUrl(m.linkPdf) ? `<a href="${escapeHtml(getSafeExternalUrl(m.linkPdf))}" target="_blank" rel="noopener noreferrer" title="Buka PDF" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition"><i data-lucide="file-text" class="w-4 h-4"></i></a>` : ''}
+            ${getSafeExternalUrl(m.linkVideo) ? `<a href="${escapeHtml(getSafeExternalUrl(m.linkVideo))}" target="_blank" rel="noopener noreferrer" title="Tonton Video" class="p-1.5 rounded-lg text-red-600 hover:bg-red-50 transition"><i data-lucide="play-circle" class="w-4 h-4"></i></a>` : ''}
+            ${!isKader ? `
+              <button type="button" onclick="openEditMateriModal('${safeId}')" title="Edit Materi" class="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition cursor-pointer"><i data-lucide="edit-3" class="w-4 h-4"></i></button>
+              <button type="button" onclick="deleteMateriById('${safeId}')" title="Hapus Materi" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  initLucide();
+}
+
+function handleSearchMateri(val) {
+  searchMateriQuery = (val || '').trim();
+  renderMateriSection();
+}
+
+async function refreshMateriFromCloud(silent = false) {
+  try {
+    const rows = await executeNeonSql('SELECT * FROM tb_materi_pmii ORDER BY kategori ASC, urutan ASC, id ASC;');
+    materiList = (rows || []).map(r => ({
+      id: r.id,
+      kategori: r.kategori || 'MAPABA',
+      judul: r.judul || '',
+      pemateri: r.pemateri || '',
+      ringkasan: r.ringkasan || '',
+      linkPdf: r.link_pdf || '',
+      linkVideo: r.link_video || '',
+      urutan: Number(r.urutan) || 1
+    }));
+    localStorage.setItem('pmii_materi', JSON.stringify(materiList));
+    renderMateriSection();
+    if (!silent) showToast(`Materi PMII diperbarui (${materiList.length} modul).`, 'success');
+  } catch (err) {
+    if (!silent) showToast('Gagal memuat Materi PMII: ' + err.message, 'error');
+  }
+}
+
+function openBacaMateriModal(id) {
+  const m = (materiList || []).find(item => item.id === id);
+  if (!m) return;
+  currentMateriRead = m;
+
+  const badge = document.getElementById('baca-materi-badge');
+  const judul = document.getElementById('baca-materi-judul');
+  const pem = document.getElementById('baca-materi-pemateri');
+  const isi = document.getElementById('baca-materi-isi');
+  const linksWrap = document.getElementById('baca-materi-links');
+  const pdfA = document.getElementById('baca-materi-pdf-link');
+  const vidA = document.getElementById('baca-materi-video-link');
+
+  if (badge) badge.textContent = m.kategori || 'MAPABA';
+  if (judul) judul.textContent = m.judul || '';
+  if (pem) pem.textContent = m.pemateri ? `Penyusun / Pemateri: ${m.pemateri}` : 'PK PMII ISMU Tarate Sumenep';
+  if (isi) { isi.textContent = m.ringkasan || ''; isi.classList.toggle('hidden', !m.ringkasan); }
+
+  const safePdf = getSafeExternalUrl(m.linkPdf);
+  const safeVid = getSafeExternalUrl(m.linkVideo);
+  const hasPdf = !!safePdf;
+  const hasVid = !!safeVid;
+  if (pdfA) { pdfA.href = hasPdf ? safePdf : '#'; pdfA.classList.toggle('hidden', !hasPdf); }
+  if (vidA) { vidA.href = hasVid ? safeVid : '#'; vidA.classList.toggle('hidden', !hasVid); }
+  if (linksWrap) linksWrap.classList.toggle('hidden', !hasPdf && !hasVid);
+
+  const embedWrap = document.getElementById('baca-materi-pdf-embed');
+  const embedFrame = document.getElementById('baca-materi-pdf-frame');
+  const embedUrl = hasPdf ? getPdfEmbedUrl(safePdf) : '';
+  if (embedWrap && embedFrame) {
+    embedFrame.src = embedUrl || 'about:blank';
+    embedWrap.classList.toggle('hidden', !embedUrl);
+  }
+
+  updateBacaMateriReadButton();
+
+  const modal = document.getElementById('modal-baca-materi');
+  if (modal) modal.classList.remove('hidden');
+  initLucide();
+}
+
+function updateBacaMateriReadButton() {
+  const btn = document.getElementById('btn-toggle-materi-read');
+  if (!btn || !currentMateriRead) return;
+  const isRead = getReadMateriIds().includes(currentMateriRead.id);
+  if (isRead) {
+    btn.className = 'px-3.5 py-2 rounded-xl text-xs font-bold border border-emerald-300 bg-emerald-100 text-emerald-800 transition inline-flex items-center gap-1.5 cursor-pointer';
+    btn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Sudah Dibaca ✓</span>';
+  } else {
+    btn.className = 'px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-300 bg-white hover:bg-emerald-50 text-slate-700 transition inline-flex items-center gap-1.5 cursor-pointer';
+    btn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Tandai Sudah Dibaca</span>';
+  }
+  initLucide();
+}
+
+function toggleCurrentMateriRead() {
+  if (!currentMateriRead) return;
+  const ids = getReadMateriIds();
+  const idx = ids.indexOf(currentMateriRead.id);
+  if (idx >= 0) ids.splice(idx, 1);
+  else ids.push(currentMateriRead.id);
+  localStorage.setItem('pmii_materi_dibaca', JSON.stringify(ids));
+  updateBacaMateriReadButton();
+  renderMateriSection();
+}
+
+function closeBacaMateriModal() {
+  const modal = document.getElementById('modal-baca-materi');
+  if (modal) modal.classList.add('hidden');
+  const embedFrame = document.getElementById('baca-materi-pdf-frame');
+  if (embedFrame) embedFrame.src = 'about:blank';
+  currentMateriRead = null;
+}
+
+function shareCurrentMateriWa() {
+  if (!currentMateriRead) return;
+  const m = currentMateriRead;
+  let txt = `*MATERI ${m.kategori || 'PMII'} - PK PMII ISMU*\n*${m.judul}*\n`;
+  if (m.pemateri) txt += `_Pemateri: ${m.pemateri}_\n`;
+  txt += `\n${(m.ringkasan || '').slice(0, 700)}\n`;
+  if (m.linkPdf) txt += `\n📄 PDF: ${m.linkPdf}\n`;
+  if (m.linkVideo) txt += `\n▶️ Video: ${m.linkVideo}\n`;
+  txt += `\n_Salam Pergerakan!_`;
+  window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank');
+}
+
+function openAddMateriModal() {
+  if (isKaderUser()) return;
+  const form = document.getElementById('form-materi');
+  if (form) form.reset();
+  const idEl = document.getElementById('materi-id');
+  const titleEl = document.getElementById('modal-materi-title');
+  const katEl = document.getElementById('materi-kategori');
+  const urutEl = document.getElementById('materi-urutan');
+  if (idEl) idEl.value = '';
+  if (titleEl) titleEl.textContent = 'Tambah Materi PMII';
+  if (katEl) katEl.value = activeMateriKategori === 'PKD' ? 'PKD' : 'MAPABA';
+  const sameKatCount = (materiList || []).filter(m => m.kategori === (katEl?.value || 'MAPABA')).length;
+  if (urutEl) urutEl.value = sameKatCount + 1;
+  const modal = document.getElementById('modal-materi');
+  if (modal) modal.classList.remove('hidden');
+  initLucide();
+}
+
+function openEditMateriModal(id) {
+  if (isKaderUser()) return;
+  const m = (materiList || []).find(item => item.id === id);
+  if (!m) return;
+  document.getElementById('modal-materi-title').textContent = 'Edit Materi PMII';
+  document.getElementById('materi-id').value = m.id;
+  document.getElementById('materi-kategori').value = m.kategori || 'MAPABA';
+  document.getElementById('materi-urutan').value = Number(m.urutan) || 1;
+  document.getElementById('materi-judul').value = m.judul || '';
+  document.getElementById('materi-pemateri').value = m.pemateri || '';
+  document.getElementById('materi-ringkasan').value = m.ringkasan || '';
+  document.getElementById('materi-link-pdf').value = m.linkPdf || '';
+  document.getElementById('materi-link-video').value = m.linkVideo || '';
+  const modal = document.getElementById('modal-materi');
+  if (modal) modal.classList.remove('hidden');
+  initLucide();
+}
+
+function closeMateriModal() {
+  const modal = document.getElementById('modal-materi');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function saveMateriForm(event) {
+  event.preventDefault();
+  if (isKaderUser()) return;
+
+  const idInput = (document.getElementById('materi-id')?.value || '').trim();
+  const isEdit = !!idInput;
+  const kategori = (document.getElementById('materi-kategori')?.value || 'MAPABA').trim();
+  const urutan = parseInt(document.getElementById('materi-urutan')?.value || '1', 10) || 1;
+  const judul = clampStr(document.getElementById('materi-judul')?.value, 200);
+  const pemateri = clampStr(document.getElementById('materi-pemateri')?.value, 150);
+  const ringkasan = (document.getElementById('materi-ringkasan')?.value || '').trim();
+  const linkPdf = getSafeExternalUrl(document.getElementById('materi-link-pdf')?.value);
+  const linkVideo = getSafeExternalUrl(document.getElementById('materi-link-video')?.value);
+  const rawPdf = (document.getElementById('materi-link-pdf')?.value || '').trim();
+  const rawVideo = (document.getElementById('materi-link-video')?.value || '').trim();
+  if ((rawPdf && !linkPdf) || (rawVideo && !linkVideo)) {
+    showToast('Link harus diawali https:// (contoh: link Google Drive / YouTube).', 'warning');
+    return;
+  }
+  if (!ringkasan && !linkPdf && !linkVideo) {
+    showToast('Isi minimal salah satu: link PDF, link video, atau ringkasan materi.', 'warning');
+    return;
+  }
+  const id = idInput || `MAT-${kategori === 'PKD' ? 'PKD' : 'MPB'}-${Date.now().toString().slice(-5)}`;
+  const btn = document.getElementById('btn-save-materi');
+
+  if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+
+  try {
+    await executeNeonSql(`
+      INSERT INTO tb_materi_pmii (id, kategori, judul, pemateri, ringkasan, link_pdf, link_video, urutan)
+      VALUES (${sqlEscape(id)}, ${sqlEscape(kategori)}, ${sqlEscape(judul)}, ${sqlEscape(pemateri)}, ${sqlEscape(ringkasan)}, ${sqlEscape(linkPdf)}, ${sqlEscape(linkVideo)}, ${urutan})
+      ON CONFLICT (id) DO UPDATE SET
+        kategori = EXCLUDED.kategori, judul = EXCLUDED.judul, pemateri = EXCLUDED.pemateri,
+        ringkasan = EXCLUDED.ringkasan, link_pdf = EXCLUDED.link_pdf, link_video = EXCLUDED.link_video,
+        urutan = EXCLUDED.urutan, updated_at = CURRENT_TIMESTAMP;
+    `);
+    const item = { id, kategori, judul, pemateri, ringkasan, linkPdf, linkVideo, urutan };
+    if (isEdit) {
+      const idx = materiList.findIndex(x => x.id === id);
+      if (idx !== -1) materiList[idx] = item;
+      else materiList.push(item);
+    } else {
+      materiList.push(item);
+    }
+    localStorage.setItem('pmii_materi', JSON.stringify(materiList));
+    activeMateriKategori = kategori === 'PKD' ? 'PKD' : 'MAPABA';
+    try {
+      const sig = await getCloudSyncSignature();
+      if (sig) lastCloudSignature = sig;
+      lastCloudCheckAt = Date.now();
+    } catch (e) {}
+    closeMateriModal();
+    renderMateriSection();
+    showToast(`Materi "${judul}" berhasil disimpan!`, 'success');
+  } catch (err) {
+    showToast('Gagal menyimpan materi: ' + err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Simpan Materi'; }
+  }
+}
+
+function deleteMateriById(id) {
+  if (isKaderUser()) return;
+  const m = (materiList || []).find(item => item.id === id);
+  if (!m) return;
+  showConfirmModal({
+    title: 'Hapus Materi PMII',
+    message: `Apakah Anda yakin ingin menghapus materi <strong>"${escapeHtml(m.judul)}"</strong>?`,
+    confirmText: 'Ya, Hapus',
+    cancelText: 'Batal',
+    type: 'danger',
+    icon: 'trash-2',
+    onConfirm: async () => {
+      try {
+        await executeNeonSql(`DELETE FROM tb_materi_pmii WHERE id = ${sqlEscape(id)};`);
+        materiList = (materiList || []).filter(item => item.id !== id);
+        localStorage.setItem('pmii_materi', JSON.stringify(materiList));
+        renderMateriSection();
+        showToast('Materi berhasil dihapus.', 'info');
+      } catch (err) {
+        showToast('Gagal menghapus materi: ' + err.message, 'error');
+      }
+    }
+  });
 }
 
