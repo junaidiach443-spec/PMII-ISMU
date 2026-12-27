@@ -134,6 +134,10 @@
         <i data-lucide="shield" class="w-3.5 h-3.5"></i>
         <span>Pengurus, IKA & Mabinkom</span>
       </button>
+      <button onclick="switchPortalTab('suara')" id="tab-btn-suara" class="py-2.5 px-3 border-b-2 border-transparent text-amber-300 hover:text-amber-200 flex items-center gap-1.5 transition shrink-0">
+        <i data-lucide="megaphone" class="w-3.5 h-3.5"></i>
+        <span>Suara Perubahan</span>
+      </button>
       <button type="button" onclick="togglePortalJoinMenu()" id="tab-btn-join" class="py-2.5 px-3 border-b-2 border-transparent text-emerald-300 hover:text-emerald-200 flex items-center gap-1.5 ml-auto transition shrink-0 cursor-pointer">
         <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
         <span>Join</span>
@@ -577,6 +581,124 @@
 
     </section>
 
+    <!-- ======================================================== -->
+    <!-- TAB 4: SUARA PERUBAHAN (KRITIK & SARAN ANONIM)           -->
+    <!-- ======================================================== -->
+    <section id="portal-tab-suara" class="hidden space-y-5">
+      <!-- Hero Banner -->
+      <div class="bg-gradient-to-br from-[#051937] via-[#002b66] to-[#0f3d7a] rounded-3xl p-5 sm:p-6 text-white shadow-lg border border-blue-900/40 relative overflow-hidden">
+        <div class="absolute -right-10 -bottom-10 w-40 h-40 bg-yellow-400/15 rounded-full blur-2xl pointer-events-none"></div>
+        <div class="relative z-10 flex flex-col sm:flex-row sm:items-center gap-4">
+          <div class="w-12 h-12 rounded-2xl bg-yellow-400/20 border border-yellow-300/30 flex items-center justify-center shrink-0">
+            <i data-lucide="megaphone" class="w-6 h-6 text-yellow-300"></i>
+          </div>
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-lg sm:text-xl font-black tracking-tight">Suara Perubahan</h2>
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold uppercase tracking-wider">
+                <i data-lucide="shield-check" class="w-3 h-3"></i>
+                100% Anonim
+              </span>
+            </div>
+            <p class="text-xs text-blue-100/90 leading-relaxed max-w-2xl">
+              Ruang aman bagi seluruh kader PK PMII ISMU untuk menyampaikan <strong>kritik, saran, aspirasi, maupun ide program</strong> demi kemajuan organisasi. Identitas Anda <strong>tidak diminta dan tidak tercatat</strong> di sistem.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Form Card -->
+      <div class="bg-white rounded-3xl p-5 sm:p-6 border border-slate-100 shadow-sm space-y-5">
+        <!-- Privacy Guarantee Notice -->
+        <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start gap-3">
+          <i data-lucide="lock" class="w-4 h-4 text-emerald-700 shrink-0 mt-0.5"></i>
+          <div class="text-[11px] sm:text-xs text-emerald-900 leading-relaxed">
+            <span class="font-extrabold">Jaminan Kerahasiaan:</span> Tidak ada kolom Nama, NIM, Nomor HP, Email, ataupun pelacakan akun. Pesan langsung dikirim secara anonim ke kotak masuk Admin &amp; tidak disimpan di riwayat HP ini.
+          </div>
+        </div>
+
+        <!-- Success Box -->
+        <div id="portal-suara-success" class="hidden p-4 rounded-2xl bg-emerald-50 border border-emerald-300 space-y-3">
+          <div class="flex items-start gap-3">
+            <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+            </div>
+            <div class="space-y-1 text-xs">
+              <h3 class="font-extrabold text-emerald-950 text-sm">Suara Perubahan Anda Berhasil Terkirim!</h3>
+              <p class="text-emerald-800 leading-relaxed">
+                Terima kasih telah peduli terhadap kemajuan PK PMII ISMU. Pesan Anda telah diterima Admin secara <strong>anonim penuh</strong> tanpa identitas pengirim.
+              </p>
+              <p class="text-[11px] text-emerald-700 font-mono font-bold pt-0.5">
+                Kode Referensi Anonim: <span id="portal-suara-ref-code">-</span>
+              </p>
+            </div>
+          </div>
+          <div class="flex justify-end">
+            <button type="button" onclick="resetPortalSuaraForm()"
+              class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer">
+              Kirim Masukan Lainnya
+            </button>
+          </div>
+        </div>
+
+        <!-- Error Box -->
+        <div id="portal-suara-error" class="hidden p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2">
+          <i data-lucide="alert-circle" class="w-4 h-4 text-rose-600 shrink-0 mt-0.5"></i>
+          <span id="portal-suara-error-text">Gagal mengirim masukan.</span>
+        </div>
+
+        <form id="portal-form-suara" onsubmit="handlePortalSuaraSubmit(event)" class="space-y-4">
+          <div class="space-y-2">
+            <label class="block text-xs font-extrabold text-slate-800">Pilih Kategori Masukan <span class="text-rose-500">*</span></label>
+            <input type="hidden" id="portal-suara-kategori" value="Saran">
+            <div id="portal-suara-kat-group" class="flex flex-wrap gap-2">
+              <button type="button" data-kat="Kritik" onclick="selectPortalSuaraKategori('Kritik')" class="portal-suara-kat-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 transition cursor-pointer">
+                Kritik
+              </button>
+              <button type="button" data-kat="Saran" onclick="selectPortalSuaraKategori('Saran')" class="portal-suara-kat-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-blue-600 bg-blue-600 text-white shadow-xs transition cursor-pointer">
+                Saran
+              </button>
+              <button type="button" data-kat="Aspirasi" onclick="selectPortalSuaraKategori('Aspirasi')" class="portal-suara-kat-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 transition cursor-pointer">
+                Aspirasi
+              </button>
+              <button type="button" data-kat="Keluhan" onclick="selectPortalSuaraKategori('Keluhan')" class="portal-suara-kat-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-orange-50 hover:border-orange-300 hover:text-orange-700 transition cursor-pointer">
+                Keluhan
+              </button>
+              <button type="button" data-kat="Ide Program" onclick="selectPortalSuaraKategori('Ide Program')" class="portal-suara-kat-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700 transition cursor-pointer">
+                Ide Program
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <label for="portal-suara-pesan" class="block text-xs font-extrabold text-slate-800">
+                Isi Kritik / Saran Anda <span class="text-rose-500">*</span>
+              </label>
+              <span id="portal-suara-counter" class="text-[10px] font-mono font-bold text-slate-400">0 / 2000</span>
+            </div>
+            <textarea id="portal-suara-pesan" rows="6" maxlength="2000" required
+              oninput="updatePortalSuaraCounter(this.value)"
+              placeholder="Tuliskan kritik, saran, aspirasi, atau ide perubahan Anda secara jujur, konstruktif, dan sopan. Jangan tuliskan nama/NIM Anda jika ingin tetap sepenuhnya rahasia..."
+              class="w-full text-xs sm:text-sm border border-slate-300 rounded-2xl p-4 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 transition leading-relaxed"></textarea>
+            <p class="text-[11px] text-slate-400">Minimal 10 karakter. Mohon sampaikan secara konstruktif demi kebaikan bersama.</p>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
+            <span class="text-[11px] text-slate-500 flex items-center gap-1.5">
+              <i data-lucide="eye-off" class="w-3.5 h-3.5 text-emerald-600"></i>
+              Admin hanya membaca isi pesan &amp; kategori, tanpa identitas pengirim.
+            </span>
+            <button type="submit" id="btn-portal-submit-suara"
+              class="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-blue-900 via-blue-800 to-indigo-900 hover:from-blue-800 hover:to-indigo-800 text-white font-extrabold text-xs shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2 transition cursor-pointer">
+              <i data-lucide="send" class="w-4 h-4 text-yellow-300"></i>
+              <span>Kirim Secara Anonim</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
   </main>
 
   <!-- ======================================================== -->
@@ -895,7 +1017,7 @@
       if (sub) sub.classList.add('hidden');
       if (chev) chev.classList.remove('rotate-180');
 
-      const tabs = ['kta', 'direktori', 'struktur'];
+      const tabs = ['kta', 'direktori', 'struktur', 'suara'];
       tabs.forEach(t => {
         const sec = document.getElementById(`portal-tab-${t}`);
         const btn = document.getElementById(`tab-btn-${t}`);
@@ -908,9 +1030,10 @@
         }
         if (btn) {
           if (t === tab) {
-            btn.className = "py-2.5 px-3 border-b-2 border-yellow-400 text-yellow-300 flex items-center gap-1.5 transition";
+            btn.className = "py-2.5 px-3 border-b-2 border-yellow-400 text-yellow-300 flex items-center gap-1.5 transition shrink-0";
           } else {
-            btn.className = "py-2.5 px-3 border-b-2 border-transparent text-slate-300 hover:text-white flex items-center gap-1.5 transition";
+            const inactiveColor = (t === 'suara') ? 'text-amber-300 hover:text-amber-200' : 'text-slate-300 hover:text-white';
+            btn.className = `py-2.5 px-3 border-b-2 border-transparent ${inactiveColor} flex items-center gap-1.5 transition shrink-0`;
           }
         }
       });
@@ -1702,6 +1825,120 @@
       closeModalEditMandiriKader();
 
       alert(`Alhamdulillah, Sahabat ${nama}!\nData Anda berhasil diperbarui dan tersimpan permanen di database.`);
+    }
+
+    // ========================================================
+    // SUARA PERUBAHAN (KRITIK & SARAN 100% ANONIM)
+    // ========================================================
+    function generateAnonSuaraId() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      if (window.crypto && window.crypto.getRandomValues) {
+        const buf = new Uint8Array(6);
+        window.crypto.getRandomValues(buf);
+        for (let i = 0; i < buf.length; i++) code += chars[buf[i] % chars.length];
+      } else {
+        for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+      }
+      return 'SP-' + code;
+    }
+
+    function selectPortalSuaraKategori(kat) {
+      const hidden = document.getElementById('portal-suara-kategori');
+      if (hidden) hidden.value = kat;
+      document.querySelectorAll('.portal-suara-kat-btn').forEach(btn => {
+        const isActive = btn.getAttribute('data-kat') === kat;
+        btn.className = isActive
+          ? 'portal-suara-kat-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-blue-600 bg-blue-600 text-white shadow-xs transition cursor-pointer'
+          : 'portal-suara-kat-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition cursor-pointer';
+      });
+    }
+
+    function updatePortalSuaraCounter(val) {
+      const counter = document.getElementById('portal-suara-counter');
+      if (counter) counter.textContent = `${String(val || '').length} / 2000`;
+    }
+
+    function resetPortalSuaraForm() {
+      const form = document.getElementById('portal-form-suara');
+      const okBox = document.getElementById('portal-suara-success');
+      const errBox = document.getElementById('portal-suara-error');
+      if (form) form.reset();
+      selectPortalSuaraKategori('Saran');
+      updatePortalSuaraCounter('');
+      if (okBox) okBox.classList.add('hidden');
+      if (errBox) errBox.classList.add('hidden');
+    }
+
+    async function handlePortalSuaraSubmit(event) {
+      event.preventDefault();
+      const katEl = document.getElementById('portal-suara-kategori');
+      const msgEl = document.getElementById('portal-suara-pesan');
+      const btn = document.getElementById('btn-portal-submit-suara');
+      const okBox = document.getElementById('portal-suara-success');
+      const errBox = document.getElementById('portal-suara-error');
+      const errText = document.getElementById('portal-suara-error-text');
+      const refCodeEl = document.getElementById('portal-suara-ref-code');
+
+      if (okBox) okBox.classList.add('hidden');
+      if (errBox) errBox.classList.add('hidden');
+
+      const kategori = (katEl?.value || 'Saran').trim();
+      const pesan = (msgEl?.value || '').trim();
+      if (pesan.length < 10) {
+        if (errText) errText.textContent = 'Mohon tuliskan kritik atau saran minimal 10 karakter agar jelas dan membangun.';
+        if (errBox) errBox.classList.remove('hidden');
+        return;
+      }
+
+      const oldHtml = btn ? btn.innerHTML : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>Mengirim secara anonim...</span>';
+      }
+
+      const esc = (v) => `'${String(v).replace(/'/g, "''")}'`;
+      const anonId = generateAnonSuaraId();
+      // Hanya menyimpan kode acak, kategori, pesan, status, dan tanggal (TANPA identitas/NIM/nama/IP/akun)
+      const insertSql = `
+        INSERT INTO tb_suara_perubahan (id, kategori, pesan, status, tanggal)
+        VALUES (${esc(anonId)}, ${esc(kategori)}, ${esc(pesan)}, 'Baru', CURRENT_DATE);
+      `;
+
+      let saved = false;
+      const endpoints = ['/api/neon', '/api/neon.php', 'https://pmii-ismu.vercel.app/api/neon'];
+      for (const ep of endpoints) {
+        try {
+          const res = await fetch(ep, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query: insertSql })
+          });
+          if (res.ok) {
+            const json = await res.json();
+            if (!json.error && !json.code) {
+              saved = true;
+              break;
+            }
+          }
+        } catch (e) {}
+      }
+
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = oldHtml;
+      }
+
+      if (saved) {
+        if (msgEl) msgEl.value = '';
+        updatePortalSuaraCounter('');
+        if (refCodeEl) refCodeEl.textContent = '#' + anonId;
+        if (okBox) okBox.classList.remove('hidden');
+        initLucide();
+      } else {
+        if (errText) errText.textContent = 'Gagal mengirim ke server database. Pastikan koneksi internet aktif lalu coba lagi.';
+        if (errBox) errBox.classList.remove('hidden');
+      }
     }
 
     function triggerPwaInstall() {

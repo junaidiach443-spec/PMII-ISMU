@@ -5,6 +5,7 @@
 -- ====================================================================
 
 -- 1. Tabel Profil & Identitas Komisariat
+DROP TABLE IF EXISTS tb_suara_perubahan CASCADE;
 DROP TABLE IF EXISTS tb_presensi_rapat CASCADE;
 DROP TABLE IF EXISTS tb_rapat CASCADE;
 DROP TABLE IF EXISTS tb_anggaran_rab CASCADE;
@@ -345,4 +346,16 @@ VALUES
 ('RPT-2026-002', 'PGR-008', 'Fitriyah', 'Biro Media & Komunikasi', 'Hadir', 'Desain pamflet & media sosial'),
 ('RPT-2026-002', 'PGR-009', 'Danang Prasetyo', 'Biro Pengembangan Organisasi', 'Hadir', 'Database keanggotaan'),
 ('RPT-2026-002', 'PGR-010', 'Achmad Baihaki', 'Biro Hubungan Kampus & Alumni', 'Izin', 'Keperluan keluarga di luar kota');
+
+-- 12. Tabel Suara Perubahan (Kritik & Saran Anonim Kader)
+-- Catatan Privasi: Sengaja TANPA kolom nama, NIM, email, WA, user_id, atau IP agar 100% anonim.
+CREATE TABLE IF NOT EXISTS tb_suara_perubahan (
+  id VARCHAR(50) PRIMARY KEY,
+  kategori VARCHAR(50) NOT NULL DEFAULT 'Saran',
+  pesan TEXT NOT NULL,
+  status VARCHAR(30) NOT NULL DEFAULT 'Baru',
+  catatan_admin TEXT,
+  tanggal DATE NOT NULL DEFAULT CURRENT_DATE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 

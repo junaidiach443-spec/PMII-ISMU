@@ -16,6 +16,7 @@ let pengurus = [];
 let ketumKom = [];
 let anggaran = [];
 let rapat = [];
+let suaraPerubahan = [];
 let fakultasProdiList = [];
 
 let currentTab = 'dashboard';
@@ -36,6 +37,7 @@ let currentPemasukanDetail = null;
 let currentPengeluaranDetail = null;
 let currentAnggaranDetail = null;
 let currentRapatDetail = null;
+let currentSuaraDetail = null;
 
 // Filter States - Kader Lanjut
 let searchKaderQuery = '';
@@ -78,6 +80,11 @@ let searchAnggaranQuery = '';
 
 // Filter States - Rapat & Presensi Pengurus
 let searchRapatQuery = '';
+
+// Filter States - Suara Perubahan (Anonim)
+let searchSuaraQuery = '';
+let filterSuaraKategori = 'all';
+let filterSuaraStatus = 'all';
 
 // Chart Instances
 let chartKaderFakultasInstance = null;
@@ -204,7 +211,9 @@ function applyUserRolePermissions() {
   const isKader = isKaderUser();
   if (isKader) {
     document.body.classList.add('role-kader');
-    const cadreAllowedTabs = ['dashboard', 'kader', 'mapaba', 'pkd', 'mabinkom', 'ika', 'pengurus', 'ketum', 'kta', 'joinkader'];
+    suaraPerubahan = [];
+    try { localStorage.removeItem('pmii_suara_perubahan'); } catch (e) {}
+    const cadreAllowedTabs = ['dashboard', 'kader', 'mapaba', 'pkd', 'mabinkom', 'ika', 'pengurus', 'ketum', 'kta', 'joinkader', 'suara'];
     if (typeof currentTab !== 'undefined' && !cadreAllowedTabs.includes(currentTab)) {
       if (typeof switchTab === 'function') switchTab('dashboard');
     }
@@ -390,6 +399,9 @@ async function handleLoginSubmit(event) {
         }
         updateUserProfileHeader();
         applyUserRolePermissions();
+        if (!isKaderUser() && typeof refreshSuaraPerubahanFromCloud === 'function') {
+          refreshSuaraPerubahanFromCloud(true);
+        }
         showToast(`Selamat datang, ${currentUser.name}!`, 'success');
       }, 250);
 
@@ -444,6 +456,8 @@ function handleLogout() {
       localStorage.removeItem('pmii_current_user');
       sessionStorage.removeItem('pmii_current_user');
       currentUser = null;
+      suaraPerubahan = [];
+      try { localStorage.removeItem('pmii_suara_perubahan'); } catch (e) {}
       document.body.classList.remove('role-kader');
 
       if (typeof toggleMobileSidebar === 'function') {
@@ -784,6 +798,19 @@ function loadFromLocalStorage() {
     } catch (e) {}
     rapat = rawRapat || (typeof defaultRapat !== 'undefined' ? JSON.parse(JSON.stringify(defaultRapat)) : []);
 
+    // Hanya muat Suara Perubahan dari cache lokal jika Admin/Pengurus sudah login
+    if (currentUser && !isKaderUser()) {
+      try {
+        const savedSuara = localStorage.getItem('pmii_suara_perubahan');
+        const parsedSuara = savedSuara ? JSON.parse(savedSuara) : [];
+        suaraPerubahan = Array.isArray(parsedSuara) ? parsedSuara : [];
+      } catch (e) {
+        suaraPerubahan = [];
+      }
+    } else {
+      suaraPerubahan = [];
+    }
+
     // Load Daftar Tahun Khidmat & Periode Aktif
     const savedTahunKhidmatList = localStorage.getItem('pmii_tahun_khidmat_list');
     tahunKhidmatList = savedTahunKhidmatList ? JSON.parse(savedTahunKhidmatList) : (typeof defaultTahunKhidmatList !== 'undefined' ? defaultTahunKhidmatList : []);
@@ -858,6 +885,11 @@ function saveToLocalStorageOnly() {
   localStorage.setItem('pmii_pengurus', JSON.stringify(pengurus));
   localStorage.setItem('pmii_ketum', JSON.stringify(ketumKom));
   localStorage.setItem('pmii_anggaran', JSON.stringify(anggaran));
+  if (currentUser && !isKaderUser()) {
+    localStorage.setItem('pmii_suara_perubahan', JSON.stringify(suaraPerubahan));
+  } else {
+    localStorage.removeItem('pmii_suara_perubahan');
+  }
   localStorage.setItem('pmii_rapat', JSON.stringify(rapat));
   localStorage.setItem('pmii_tahun_khidmat_list', JSON.stringify(tahunKhidmatList));
   localStorage.setItem('pmii_current_tahun_khidmat', currentTahunKhidmat);
@@ -1261,6 +1293,7 @@ const CLOUD_SYNC_SIGNATURE_EXPR = `concat_ws('|',
   (SELECT count(*) || ':' || COALESCE(sum(length(nama || COALESCE(periode,''))), 0) FROM tb_ketum_kom),
   (SELECT count(*) FROM tb_rapat),
   (SELECT count(*) FROM tb_presensi_rapat),
+  (SELECT count(*) || ':' || COALESCE(sum(length(status || COALESCE(catatan_admin,''))), 0) FROM tb_suara_perubahan),
   (SELECT COALESCE(updated_at::text, '') FROM tb_komisariat WHERE id = 1)
 )`;
 
@@ -1291,9 +1324,14 @@ async function fetchDataFromCloud(silent = false) {
     if (cfg.type === 'neon') {
       let komRows = [], kdrRows = [], mbnRows = [], ikaRows = [], pmsRows = [], pngRows = [];
       let agrRows = [], prdRows = [], strRows = [], ktmRows = [], rptRows = [], prsRows = [];
+      let suaraRows = [];
+      const includeSuara = !!(currentUser && !isKaderUser());
 
       try {
         // High-speed single round-trip fetch (sekalian ambil sync_sig hemat bandwidth)
+        const suaraSubquery = includeSuara
+          ? `,(SELECT json_agg(t) FROM (SELECT id, kategori, pesan, status, catatan_admin, tanggal FROM tb_suara_perubahan ORDER BY tanggal DESC, created_at DESC) t) as suara_perubahan`
+          : '';
         const singleQuery = `
           SELECT 
             (${CLOUD_SYNC_SIGNATURE_EXPR}) as sync_sig,
@@ -1308,7 +1346,7 @@ async function fetchDataFromCloud(silent = false) {
             (SELECT json_agg(t) FROM (SELECT * FROM tb_struktur_pengurus ORDER BY urutan ASC, id ASC) t) as struktur,
             (SELECT json_agg(t) FROM (SELECT * FROM tb_ketum_kom ORDER BY tahun_mulai DESC) t) as ketum,
             (SELECT json_agg(t) FROM (SELECT * FROM tb_rapat ORDER BY tanggal DESC, id DESC) t) as rapat,
-            (SELECT json_agg(t) FROM (SELECT * FROM tb_presensi_rapat ORDER BY id ASC) t) as presensi;
+            (SELECT json_agg(t) FROM (SELECT * FROM tb_presensi_rapat ORDER BY id ASC) t) as presensi${suaraSubquery};
         `;
         const res = await executeNeonSql(singleQuery);
         if (res && res[0]) {
@@ -1327,6 +1365,7 @@ async function fetchDataFromCloud(silent = false) {
           ktmRows = b.ketum || [];
           rptRows = b.rapat || [];
           prsRows = b.presensi || [];
+          if (includeSuara) suaraRows = b.suara_perubahan || [];
         }
       } catch (batchErr) {
         console.warn('Single round-trip fetch lewati / coba per tabel:', batchErr.message);
@@ -1585,8 +1624,22 @@ async function fetchDataFromCloud(silent = false) {
         };
       });
 
+      // 10. Suara Perubahan (Anonim — hanya dimuat untuk Admin/Pengurus)
+      if (includeSuara) {
+        suaraPerubahan = (suaraRows || []).map(r => ({
+          id: r.id,
+          kategori: r.kategori || 'Saran',
+          pesan: r.pesan || '',
+          status: r.status || 'Baru',
+          catatanAdmin: r.catatan_admin || '',
+          tanggal: r.tanggal ? String(r.tanggal).split('T')[0] : ''
+        }));
+      } else {
+        suaraPerubahan = [];
+      }
+
       // Cek apakah data berubah untuk efisiensi render
-      const currentFingerprint = `${kaders.length}|${mabinkom.length}|${ikaList.length}|${pemasukan.length}|${pengeluaran.length}|${anggaran.length}|${pengurus.length}|${ketumKom.length}|${rapat.length}|${kaders[0]?.id || ''}|${ikaList[0]?.id || ''}|${pengeluaran[0]?.id || ''}|${pemasukan[0]?.id || ''}|${komisariat.nama || ''}`;
+      const currentFingerprint = `${kaders.length}|${mabinkom.length}|${ikaList.length}|${pemasukan.length}|${pengeluaran.length}|${anggaran.length}|${pengurus.length}|${ketumKom.length}|${rapat.length}|${suaraPerubahan.length}|${suaraPerubahan.filter(s => s.status === 'Baru').length}|${kaders[0]?.id || ''}|${ikaList[0]?.id || ''}|${pengeluaran[0]?.id || ''}|${pemasukan[0]?.id || ''}|${komisariat.nama || ''}`;
       const isDataChanged = (currentFingerprint !== lastDataFingerprint);
       lastDataFingerprint = currentFingerprint;
 
@@ -2219,7 +2272,7 @@ function toggleNewPassVisibility() {
 }
 
 function switchTab(tabName) {
-  const cadreAllowedTabs = ['dashboard', 'kader', 'mapaba', 'pkd', 'mabinkom', 'ika', 'pengurus', 'ketum', 'kta', 'joinkader'];
+  const cadreAllowedTabs = ['dashboard', 'kader', 'mapaba', 'pkd', 'mabinkom', 'ika', 'pengurus', 'ketum', 'kta', 'joinkader', 'suara'];
   if (isKaderUser() && !cadreAllowedTabs.includes(tabName)) {
     tabName = 'dashboard';
   }
@@ -2236,7 +2289,7 @@ function switchTab(tabName) {
   currentTab = tabName;
 
   const tabIds = [
-    'dashboard', 'kader', 'mapaba', 'pkd', 'mabinkom', 'ika', 'pengurus', 'ketum', 'kta', 'joinkader', 'rapat', 'broadcast',
+    'dashboard', 'kader', 'mapaba', 'pkd', 'mabinkom', 'ika', 'pengurus', 'ketum', 'kta', 'joinkader', 'suara', 'rapat', 'broadcast',
     'pemasukan', 'pengeluaran', 'anggaran', 'laporan', 'pengaturan'
   ];
 
@@ -2274,6 +2327,7 @@ function switchTab(tabName) {
   if (tabName === 'ketum') renderKetumSection();
   if (tabName === 'kta') renderKtaSection();
   if (tabName === 'joinkader') initJoinKaderTab();
+  if (tabName === 'suara') renderSuaraSection();
   if (tabName === 'rapat') renderRapatSection();
   if (tabName === 'broadcast') renderBroadcastSection();
   if (tabName === 'pemasukan') renderPemasukanSection();
@@ -11820,6 +11874,7 @@ function backupDatabase() {
     ketumKom,
     rapat,
     anggaran,
+    suaraPerubahan,
     fakultasProdi: getFakultasProdiList()
   };
 
@@ -11851,6 +11906,7 @@ function restoreDatabase(event) {
       if (Array.isArray(data.ketumKom)) ketumKom = data.ketumKom;
       if (Array.isArray(data.rapat)) rapat = data.rapat;
       if (Array.isArray(data.anggaran)) anggaran = data.anggaran;
+      if (Array.isArray(data.suaraPerubahan) && !isKaderUser()) suaraPerubahan = data.suaraPerubahan;
       if (Array.isArray(data.fakultasProdi)) {
         fakultasProdiList = data.fakultasProdi;
         localStorage.setItem('pmii_fakultas_prodi', JSON.stringify(fakultasProdiList));
@@ -12581,5 +12637,415 @@ function viewKtaAfterJoin() {
   } else {
     switchTab('kta');
   }
+}
+
+// ==========================================
+// 13. MODUL SUARA PERUBAHAN (KRITIK & SARAN 100% ANONIM)
+// ==========================================
+function generateAnonSuaraId() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  if (window.crypto && window.crypto.getRandomValues) {
+    const buf = new Uint8Array(6);
+    window.crypto.getRandomValues(buf);
+    for (let i = 0; i < buf.length; i++) code += chars[buf[i] % chars.length];
+  } else {
+    for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return 'SP-' + code;
+}
+
+function formatTanggalIndo(dateStr) {
+  if (!dateStr) return '-';
+  const clean = String(dateStr).split('T')[0];
+  const parts = clean.split('-');
+  if (parts.length !== 3) return clean;
+  const bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const y = parts[0];
+  const m = parseInt(parts[1], 10);
+  const d = parseInt(parts[2], 10);
+  if (!m || !d || m < 1 || m > 12) return clean;
+  return `${d} ${bulan[m - 1]} ${y}`;
+}
+
+function getSuaraKategoriBadgeClass(kat) {
+  switch (kat) {
+    case 'Kritik': return 'bg-rose-100 text-rose-800 border-rose-200';
+    case 'Saran': return 'bg-blue-100 text-blue-800 border-blue-200';
+    case 'Aspirasi': return 'bg-amber-100 text-amber-800 border-amber-200';
+    case 'Keluhan': return 'bg-orange-100 text-orange-800 border-orange-200';
+    case 'Ide Program': return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+    default: return 'bg-slate-100 text-slate-700 border-slate-200';
+  }
+}
+
+function getSuaraStatusBadgeClass(status) {
+  switch (status) {
+    case 'Baru': return 'bg-rose-50 text-rose-700 border-rose-200';
+    case 'Dibaca': return 'bg-blue-50 text-blue-700 border-blue-200';
+    case 'Ditindaklanjuti': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    default: return 'bg-slate-100 text-slate-600 border-slate-200';
+  }
+}
+
+function renderSuaraSection() {
+  const kaderView = document.getElementById('suara-kader-view');
+  const adminView = document.getElementById('suara-admin-view');
+  const isKader = isKaderUser();
+
+  if (kaderView) kaderView.classList.toggle('hidden', !isKader);
+  if (adminView) adminView.classList.toggle('hidden', isKader);
+
+  if (isKader) {
+    suaraPerubahan = [];
+    initLucide();
+    return;
+  }
+
+  renderSuaraAdminList();
+  // Ambil data terbaru saat admin membuka tab Suara Perubahan
+  refreshSuaraPerubahanFromCloud(true);
+}
+
+function selectAppSuaraKategori(kat) {
+  const hidden = document.getElementById('app-suara-kategori');
+  if (hidden) hidden.value = kat;
+  document.querySelectorAll('.app-suara-kat-btn').forEach(btn => {
+    const active = btn.getAttribute('data-kat') === kat;
+    btn.className = active
+      ? 'app-suara-kat-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-blue-600 bg-blue-600 text-white shadow-xs transition cursor-pointer'
+      : 'app-suara-kat-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition cursor-pointer';
+  });
+}
+
+function updateAppSuaraCounter(val) {
+  const counter = document.getElementById('app-suara-counter');
+  if (counter) counter.textContent = `${String(val || '').length} / 2000`;
+}
+
+function resetAppSuaraForm() {
+  const form = document.getElementById('app-form-suara');
+  const okBox = document.getElementById('app-suara-success');
+  if (form) form.reset();
+  selectAppSuaraKategori('Saran');
+  updateAppSuaraCounter('');
+  if (okBox) okBox.classList.add('hidden');
+}
+
+async function handleAppSuaraSubmit(event) {
+  event.preventDefault();
+  const katEl = document.getElementById('app-suara-kategori');
+  const msgEl = document.getElementById('app-suara-pesan');
+  const btn = document.getElementById('btn-app-submit-suara');
+  const okBox = document.getElementById('app-suara-success');
+  const refEl = document.getElementById('app-suara-ref-code');
+
+  const kategori = (katEl?.value || 'Saran').trim();
+  const pesan = (msgEl?.value || '').trim();
+  if (pesan.length < 10) {
+    showToast('Mohon tuliskan kritik atau saran minimal 10 karakter.', 'warning');
+    return;
+  }
+
+  const oldHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span>Mengirim secara anonim...</span>';
+  }
+
+  const anonId = generateAnonSuaraId();
+  // Sengaja HANYA mengirim kode acak, kategori, pesan, status, dan tanggal (TANPA identitas akun/pengguna)
+  const sql = `
+    INSERT INTO tb_suara_perubahan (id, kategori, pesan, status, tanggal)
+    VALUES (${sqlEscape(anonId)}, ${sqlEscape(kategori)}, ${sqlEscape(pesan)}, 'Baru', CURRENT_DATE);
+  `;
+
+  try {
+    await executeNeonSql(sql);
+    if (msgEl) msgEl.value = '';
+    updateAppSuaraCounter('');
+    if (refEl) refEl.textContent = '#' + anonId;
+    if (okBox) okBox.classList.remove('hidden');
+    showToast('Suara Perubahan berhasil dikirim secara anonim!', 'success');
+    initLucide();
+  } catch (err) {
+    showToast('Gagal mengirim Suara Perubahan: ' + err.message, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = oldHtml;
+      initLucide();
+    }
+  }
+}
+
+async function refreshSuaraPerubahanFromCloud(silent = false) {
+  if (!currentUser || isKaderUser()) return;
+  try {
+    const rows = await executeNeonSql('SELECT id, kategori, pesan, status, catatan_admin, tanggal FROM tb_suara_perubahan ORDER BY tanggal DESC, created_at DESC;');
+    suaraPerubahan = (rows || []).map(r => ({
+      id: r.id,
+      kategori: r.kategori || 'Saran',
+      pesan: r.pesan || '',
+      status: r.status || 'Baru',
+      catatanAdmin: r.catatan_admin || '',
+      tanggal: r.tanggal ? String(r.tanggal).split('T')[0] : ''
+    }));
+    localStorage.setItem('pmii_suara_perubahan', JSON.stringify(suaraPerubahan));
+    renderSuaraAdminList();
+    if (!silent) showToast(`Kotak masuk Suara Perubahan diperbarui (${suaraPerubahan.length} masukan).`, 'success');
+  } catch (err) {
+    if (!silent) showToast('Gagal memuat Suara Perubahan: ' + err.message, 'error');
+  }
+}
+
+function handleSearchSuara(val) {
+  searchSuaraQuery = (val || '').trim();
+  renderSuaraAdminList();
+}
+
+function handleFilterSuaraKategori(val) {
+  filterSuaraKategori = val || 'all';
+  renderSuaraAdminList();
+}
+
+function handleFilterSuaraStatus(val) {
+  filterSuaraStatus = val || 'all';
+  renderSuaraAdminList();
+}
+
+function filterSuaraData() {
+  return (suaraPerubahan || []).filter(item => {
+    const matchKat = (filterSuaraKategori === 'all') || (item.kategori === filterSuaraKategori);
+    const matchStatus = (filterSuaraStatus === 'all') || (item.status === filterSuaraStatus);
+    if (!matchKat || !matchStatus) return false;
+    if (!searchSuaraQuery) return true;
+    const q = searchSuaraQuery.toLowerCase();
+    return (item.pesan && item.pesan.toLowerCase().includes(q)) ||
+      (item.id && item.id.toLowerCase().includes(q)) ||
+      (item.kategori && item.kategori.toLowerCase().includes(q)) ||
+      (item.catatanAdmin && item.catatanAdmin.toLowerCase().includes(q));
+  });
+}
+
+function renderSuaraAdminList() {
+  if (isKaderUser()) return;
+  const list = suaraPerubahan || [];
+  const filtered = filterSuaraData();
+
+  const elTotal = document.getElementById('stat-suara-total');
+  const elBaru = document.getElementById('stat-suara-baru');
+  const elDibaca = document.getElementById('stat-suara-dibaca');
+  const elSelesai = document.getElementById('stat-suara-selesai');
+  const elCount = document.getElementById('suara-filtered-count');
+  const container = document.getElementById('suara-list-container');
+
+  if (elTotal) elTotal.textContent = list.length;
+  if (elBaru) elBaru.textContent = list.filter(i => i.status === 'Baru').length;
+  if (elDibaca) elDibaca.textContent = list.filter(i => i.status === 'Dibaca').length;
+  if (elSelesai) elSelesai.textContent = list.filter(i => i.status === 'Ditindaklanjuti').length;
+  if (elCount) elCount.textContent = `Menampilkan ${filtered.length} dari ${list.length} masukan`;
+
+  if (!container) return;
+
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-100 p-10 text-center text-slate-400">
+        <i data-lucide="message-square-dashed" class="w-10 h-10 mx-auto mb-2 text-slate-300"></i>
+        <p class="font-bold text-sm text-slate-600">Belum ada kritik atau saran anonim</p>
+        <p class="text-xs text-slate-400 mt-1">Masukan yang dikirim kader lewat menu <strong>Suara Perubahan</strong> di aplikasi kader akan muncul di sini tanpa identitas pengirim.</p>
+      </div>
+    `;
+    initLucide();
+    return;
+  }
+
+  container.innerHTML = filtered.map(item => {
+    const katCls = getSuaraKategoriBadgeClass(item.kategori);
+    const stCls = getSuaraStatusBadgeClass(item.status);
+    const tglText = item.tanggal ? formatTanggalIndo(item.tanggal) : '-';
+    const safeId = escapeHtml(item.id);
+    const ringCls = item.status === 'Baru' ? 'border-rose-200 shadow-sm' : 'border-slate-100 shadow-xs';
+    return `
+      <div class="bg-white rounded-2xl border ${ringCls} p-5 flex flex-col justify-between gap-4 hover:shadow-md transition">
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${katCls}">${escapeHtml(item.kategori)}</span>
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${stCls}">${escapeHtml(item.status)}</span>
+            </div>
+            <span class="text-[10px] font-mono text-slate-400 font-bold">#${safeId} • ${escapeHtml(tglText)}</span>
+          </div>
+
+          <p class="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap line-clamp-4">${escapeHtml(item.pesan)}</p>
+
+          ${item.catatanAdmin ? `
+            <div class="p-2.5 rounded-xl bg-blue-50/70 border border-blue-100 text-[11px] text-blue-900">
+              <span class="font-bold">Catatan Pengurus:</span> ${escapeHtml(item.catatanAdmin)}
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+            Anonim (Dirahasiakan)
+          </span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="openDetailSuaraModal('${safeId}')"
+              class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition cursor-pointer">
+              Baca / Tindak Lanjut
+            </button>
+            <button type="button" onclick="deleteSuaraById('${safeId}')" title="Hapus Masukan"
+              class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  initLucide();
+}
+
+function openDetailSuaraModal(id) {
+  if (isKaderUser()) return;
+  const item = (suaraPerubahan || []).find(i => i.id === id);
+  if (!item) return;
+  currentSuaraDetail = item;
+
+  const idEl = document.getElementById('detail-suara-id');
+  const metaEl = document.getElementById('detail-suara-meta');
+  const katEl = document.getElementById('detail-suara-kategori-badge');
+  const msgEl = document.getElementById('detail-suara-pesan');
+  const stEl = document.getElementById('detail-suara-status');
+  const catEl = document.getElementById('detail-suara-catatan');
+
+  if (idEl) idEl.value = item.id;
+  if (metaEl) metaEl.textContent = `#${item.id} • ${item.tanggal ? formatTanggalIndo(item.tanggal) : '-'}`;
+  if (katEl) {
+    katEl.textContent = item.kategori;
+    katEl.className = `px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getSuaraKategoriBadgeClass(item.kategori)}`;
+  }
+  if (msgEl) msgEl.textContent = item.pesan || '';
+  if (stEl) stEl.value = item.status === 'Baru' ? 'Dibaca' : (item.status || 'Dibaca');
+  if (catEl) catEl.value = item.catatanAdmin || '';
+
+  const modal = document.getElementById('modal-detail-suara');
+  if (modal) modal.classList.remove('hidden');
+  initLucide();
+}
+
+function closeDetailSuaraModal() {
+  const modal = document.getElementById('modal-detail-suara');
+  if (modal) modal.classList.add('hidden');
+  currentSuaraDetail = null;
+}
+
+async function handleSaveSuaraTindakLanjut(event) {
+  event.preventDefault();
+  if (isKaderUser()) return;
+
+  const id = (document.getElementById('detail-suara-id')?.value || '').trim();
+  const status = (document.getElementById('detail-suara-status')?.value || 'Dibaca').trim();
+  const catatan = (document.getElementById('detail-suara-catatan')?.value || '').trim();
+  const btn = document.getElementById('btn-save-suara-tindaklanjut');
+  if (!id) return;
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan...';
+  }
+
+  try {
+    await executeNeonSql(`
+      UPDATE tb_suara_perubahan
+      SET status = ${sqlEscape(status)}, catatan_admin = ${sqlEscape(catatan)}
+      WHERE id = ${sqlEscape(id)};
+    `);
+    const idx = suaraPerubahan.findIndex(i => i.id === id);
+    if (idx !== -1) {
+      suaraPerubahan[idx].status = status;
+      suaraPerubahan[idx].catatanAdmin = catatan;
+    }
+    localStorage.setItem('pmii_suara_perubahan', JSON.stringify(suaraPerubahan));
+    try {
+      const sig = await getCloudSyncSignature();
+      if (sig) lastCloudSignature = sig;
+      lastCloudCheckAt = Date.now();
+    } catch (e) {}
+    renderSuaraAdminList();
+    closeDetailSuaraModal();
+    showToast('Status & catatan tindak lanjut berhasil disimpan!', 'success');
+  } catch (err) {
+    showToast('Gagal memperbarui status: ' + err.message, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Simpan Status';
+    }
+  }
+}
+
+function deleteSuaraFromModal() {
+  const id = (document.getElementById('detail-suara-id')?.value || '').trim();
+  if (!id) return;
+  closeDetailSuaraModal();
+  deleteSuaraById(id);
+}
+
+function deleteSuaraById(id) {
+  if (isKaderUser()) return;
+  const item = (suaraPerubahan || []).find(i => i.id === id);
+  if (!item) return;
+
+  showConfirmModal({
+    title: 'Hapus Masukan Anonim',
+    message: `Apakah Anda yakin ingin menghapus Suara Perubahan kode <strong>#${escapeHtml(item.id)}</strong> (${escapeHtml(item.kategori)}) secara permanen?`,
+    confirmText: 'Ya, Hapus',
+    cancelText: 'Batal',
+    type: 'danger',
+    icon: 'trash-2',
+    onConfirm: async () => {
+      try {
+        await executeNeonSql(`DELETE FROM tb_suara_perubahan WHERE id = ${sqlEscape(id)};`);
+        suaraPerubahan = (suaraPerubahan || []).filter(i => i.id !== id);
+        localStorage.setItem('pmii_suara_perubahan', JSON.stringify(suaraPerubahan));
+        renderSuaraAdminList();
+        showToast('Masukan anonim berhasil dihapus.', 'info');
+      } catch (err) {
+        showToast('Gagal menghapus masukan: ' + err.message, 'error');
+      }
+    }
+  });
+}
+
+function exportSuaraPerubahanExcel() {
+  if (isKaderUser()) return;
+  if (typeof XLSX === 'undefined') {
+    showToast('Library Excel belum siap.', 'error');
+    return;
+  }
+  if (!suaraPerubahan || suaraPerubahan.length === 0) {
+    showToast('Belum ada data Suara Perubahan untuk diekspor.', 'warning');
+    return;
+  }
+  const rows = suaraPerubahan.map((item, idx) => ({
+    'No': idx + 1,
+    'Kode Anonim': '#' + item.id,
+    'Pengirim': 'Anonim (Dirahasiakan)',
+    'Tanggal': item.tanggal || '-',
+    'Kategori': item.kategori || 'Saran',
+    'Status': item.status || 'Baru',
+    'Isi Kritik / Saran': item.pesan || '',
+    'Catatan Tindak Lanjut': item.catatanAdmin || '-'
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws['!cols'] = [{ wch: 5 }, { wch: 14 }, { wch: 22 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 55 }, { wch: 35 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Suara Perubahan');
+  XLSX.writeFile(wb, `Suara_Perubahan_PMII_${(komisariat.nama || 'Komisariat').replace(/\s+/g, '_')}.xlsx`);
+  showToast(`Berhasil mengekspor ${rows.length} masukan Suara Perubahan ke Excel!`, 'success');
 }
 

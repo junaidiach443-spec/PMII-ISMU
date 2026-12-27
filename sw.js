@@ -3,7 +3,7 @@
  * Versi 4.1: Menu IKA Alumni, Join 3 Kategori (Kader, IKA, Mabinkom) & Sync Aman
  */
 
-const CACHE_NAME = 'pmii-ismu-v5.0-fix-simpan-kader-20261207';
+const CACHE_NAME = 'pmii-ismu-v5.1-suara-perubahan-20261227';
 const STATIC_ASSETS = [
   './',
   './index.html',
