@@ -460,7 +460,7 @@ VALUES
 ('RPT-2026-002', 'PGR-009', 'Danang Prasetyo', 'Biro Pengembangan Organisasi', 'Hadir', 'Database keanggotaan'),
 ('RPT-2026-002', 'PGR-010', 'Achmad Baihaki', 'Biro Hubungan Kampus & Alumni', 'Izin', 'Keperluan keluarga di luar kota');
 
--- 12. Tabel Suara Perubahan (Kritik & Saran Anonim Kader)
+-- 12. Tabel Lapor Pak Kom (Kritik & Saran Anonim Kader)
 -- Catatan Privasi: Sengaja TANPA kolom nama, NIM, email, WA, user_id, atau IP agar 100% anonim.
 CREATE TABLE IF NOT EXISTS tb_suara_perubahan (
   id VARCHAR(50) PRIMARY KEY,

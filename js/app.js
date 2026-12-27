@@ -83,7 +83,7 @@ let searchAnggaranQuery = '';
 // Filter States - Rapat & Presensi Pengurus
 let searchRapatQuery = '';
 
-// Filter States - Suara Perubahan (Anonim)
+// Filter States - Lapor Pak Kom (Anonim)
 let searchSuaraQuery = '';
 let filterSuaraKategori = 'all';
 let filterSuaraStatus = 'all';
@@ -804,7 +804,7 @@ function loadFromLocalStorage() {
     } catch (e) {}
     rapat = rawRapat || (typeof defaultRapat !== 'undefined' ? JSON.parse(JSON.stringify(defaultRapat)) : []);
 
-    // Hanya muat Suara Perubahan dari cache lokal jika Admin/Pengurus sudah login
+    // Hanya muat Lapor Pak Kom dari cache lokal jika Admin/Pengurus sudah login
     if (currentUser && !isKaderUser()) {
       try {
         const savedSuara = localStorage.getItem('pmii_suara_perubahan');
@@ -1643,7 +1643,7 @@ async function fetchDataFromCloud(silent = false) {
         };
       });
 
-      // 10. Suara Perubahan (Anonim — hanya dimuat untuk Admin/Pengurus)
+      // 10. Lapor Pak Kom (Anonim — hanya dimuat untuk Admin/Pengurus)
       if (includeSuara) {
         suaraPerubahan = (suaraRows || []).map(r => ({
           id: r.id,
@@ -12687,7 +12687,7 @@ function viewKtaAfterJoin() {
 }
 
 // ==========================================
-// 13. MODUL SUARA PERUBAHAN (KRITIK & SARAN 100% ANONIM)
+// 13. MODUL LAPOR PAK KOM (KRITIK & SARAN 100% ANONIM)
 // ==========================================
 function generateAnonSuaraId() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -12750,7 +12750,7 @@ function renderSuaraSection() {
   }
 
   renderSuaraAdminList();
-  // Ambil data terbaru saat admin membuka tab Suara Perubahan
+  // Ambil data terbaru saat admin membuka tab Lapor Pak Kom
   refreshSuaraPerubahanFromCloud(true);
 }
 
@@ -12813,10 +12813,10 @@ async function handleAppSuaraSubmit(event) {
     updateAppSuaraCounter('');
     if (refEl) refEl.textContent = '#' + anonId;
     if (okBox) okBox.classList.remove('hidden');
-    showToast('Suara Perubahan berhasil dikirim secara anonim!', 'success');
+    showToast('Lapor Pak Kom berhasil dikirim secara anonim!', 'success');
     initLucide();
   } catch (err) {
-    showToast('Gagal mengirim Suara Perubahan: ' + err.message, 'error');
+    showToast('Gagal mengirim Lapor Pak Kom: ' + err.message, 'error');
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -12840,9 +12840,9 @@ async function refreshSuaraPerubahanFromCloud(silent = false) {
     }));
     localStorage.setItem('pmii_suara_perubahan', JSON.stringify(suaraPerubahan));
     renderSuaraAdminList();
-    if (!silent) showToast(`Kotak masuk Suara Perubahan diperbarui (${suaraPerubahan.length} masukan).`, 'success');
+    if (!silent) showToast(`Kotak masuk Lapor Pak Kom diperbarui (${suaraPerubahan.length} masukan).`, 'success');
   } catch (err) {
-    if (!silent) showToast('Gagal memuat Suara Perubahan: ' + err.message, 'error');
+    if (!silent) showToast('Gagal memuat Lapor Pak Kom: ' + err.message, 'error');
   }
 }
 
@@ -12900,7 +12900,7 @@ function renderSuaraAdminList() {
       <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-100 p-10 text-center text-slate-400">
         <i data-lucide="message-square-dashed" class="w-10 h-10 mx-auto mb-2 text-slate-300"></i>
         <p class="font-bold text-sm text-slate-600">Belum ada kritik atau saran anonim</p>
-        <p class="text-xs text-slate-400 mt-1">Masukan yang dikirim kader lewat menu <strong>Suara Perubahan</strong> di aplikasi kader akan muncul di sini tanpa identitas pengirim.</p>
+        <p class="text-xs text-slate-400 mt-1">Masukan yang dikirim kader lewat menu <strong>Lapor Pak Kom</strong> di aplikasi kader akan muncul di sini tanpa identitas pengirim.</p>
       </div>
     `;
     initLucide();
@@ -13049,7 +13049,7 @@ function deleteSuaraById(id) {
 
   showConfirmModal({
     title: 'Hapus Masukan Anonim',
-    message: `Apakah Anda yakin ingin menghapus Suara Perubahan kode <strong>#${escapeHtml(item.id)}</strong> (${escapeHtml(item.kategori)}) secara permanen?`,
+    message: `Apakah Anda yakin ingin menghapus Lapor Pak Kom kode <strong>#${escapeHtml(item.id)}</strong> (${escapeHtml(item.kategori)}) secara permanen?`,
     confirmText: 'Ya, Hapus',
     cancelText: 'Batal',
     type: 'danger',
@@ -13075,7 +13075,7 @@ function exportSuaraPerubahanExcel() {
     return;
   }
   if (!suaraPerubahan || suaraPerubahan.length === 0) {
-    showToast('Belum ada data Suara Perubahan untuk diekspor.', 'warning');
+    showToast('Belum ada data Lapor Pak Kom untuk diekspor.', 'warning');
     return;
   }
   const rows = suaraPerubahan.map((item, idx) => ({
@@ -13091,9 +13091,9 @@ function exportSuaraPerubahanExcel() {
   const ws = XLSX.utils.json_to_sheet(rows);
   ws['!cols'] = [{ wch: 5 }, { wch: 14 }, { wch: 22 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 55 }, { wch: 35 }];
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Suara Perubahan');
-  XLSX.writeFile(wb, `Suara_Perubahan_PMII_${(komisariat.nama || 'Komisariat').replace(/\s+/g, '_')}.xlsx`);
-  showToast(`Berhasil mengekspor ${rows.length} masukan Suara Perubahan ke Excel!`, 'success');
+  XLSX.utils.book_append_sheet(wb, ws, 'Lapor Pak Kom');
+  XLSX.writeFile(wb, `Lapor_Pak_Kom_PMII_${(komisariat.nama || 'Komisariat').replace(/\s+/g, '_')}.xlsx`);
+  showToast(`Berhasil mengekspor ${rows.length} masukan Lapor Pak Kom ke Excel!`, 'success');
 }
 
 // ==========================================
